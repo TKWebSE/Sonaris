@@ -1,16 +1,20 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 const read = (path) => readFileSync(path, 'utf8');
-let js =
-  read('src/queue.js').replaceAll('export function', 'function') +
-  '\n' +
-  read('src/main.js').replace(/^import .*;$/m, '');
+const js = ['queue', 'library', 'sheets', 'main']
+  .map((name) =>
+    read(`src/${name}.js`)
+      .replace(/^import [^;]*;$/gm, '')
+      .replace(/^export /gm, ''),
+  )
+  .join('\n');
 const html = read('index.html')
+  .replace(/^.*<link rel="(manifest|icon)".*\n/gm, '')
   .replace(
     /<link rel="stylesheet"[^>]*>/,
     () => '<style>' + read('src/player.css') + '</style>',
   )
   .replace(
     /<script type="module"[^>]*><\/script>/,
-    () => '<script>' + js + '</script>',
+    () => '<script type="module">' + js + '</script>',
   );
 writeFileSync(process.argv[2] || 'Spoootify.html', html);
