@@ -18,8 +18,8 @@ import {
 } from 'expo-audio';
 import { clock, shuffled, target } from '../src/queue';
 import { restore, save, source, importMusic, Session, Track } from './storage';
+import { glass as g } from './theme';
 
-const mint = '#9af5ba';
 const palette = ['#fa996b', '#a795ff', '#69c0de', '#c6cf75'];
 function Cover({ index }: { index: number }) {
   return (
@@ -54,14 +54,14 @@ function Button({
       style={({ pressed }) => [
         s.button,
         big && s.play,
-        pressed && { opacity: 0.6 },
+        pressed && (big ? s.playPressed : s.pressed),
       ]}
     >
       <Text
         style={{
           fontSize: big ? 19 : 13,
           fontWeight: '700',
-          color: big ? '#102519' : on ? mint : '#e8f3ed',
+          color: big ? g.ink : on ? g.violet : g.text,
         }}
       >
         {label}
@@ -195,9 +195,9 @@ function Transport({
         maximumValue={status.duration || 1}
         disabled={!ready || !status.duration}
         value={drag ?? status.currentTime}
-        minimumTrackTintColor={mint}
-        maximumTrackTintColor="#577366"
-        thumbTintColor={mint}
+        minimumTrackTintColor={g.violet}
+        maximumTrackTintColor={g.track}
+        thumbTintColor={g.cyan}
         onValueChange={setDrag}
         onSlidingComplete={async (value) => {
           try {
@@ -335,7 +335,7 @@ export function Library() {
           <Pressable
             accessibilityRole="button"
             disabled={busy}
-            style={s.add}
+            style={({ pressed }) => [s.add, pressed && s.addPressed]}
             onPress={add}
           >
             <Text style={s.addText}>{busy ? '取込中…' : '＋ MP3を追加'}</Text>
@@ -345,7 +345,7 @@ export function Library() {
           accessibilityLabel="ライブラリ検索"
           style={s.search}
           placeholder="曲を検索"
-          placeholderTextColor="#aab5b0"
+          placeholderTextColor={g.muted}
           value={query}
           onChangeText={setQuery}
         />
@@ -357,7 +357,7 @@ export function Library() {
               style={s.filter}
               onPress={() => setFilter(i)}
             >
-              <Text style={{ color: filter === i ? mint : '#b5bdb9' }}>
+              <Text style={{ color: filter === i ? g.violet : g.muted }}>
                 {name}
               </Text>
             </Pressable>
@@ -396,13 +396,17 @@ export function Library() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: item.id === data.id }}
-            style={s.row}
+            style={({ pressed }) => [
+              s.row,
+              item.id === data.id && s.current,
+              pressed && s.pressed,
+            ]}
             onPress={() => select(item.id)}
           >
             <Cover index={index} />
             <View style={{ flex: 1, gap: 4 }}>
               <Text
-                style={[s.title, item.id === data.id && { color: mint }]}
+                style={[s.title, item.id === data.id && { color: g.violet }]}
                 numberOfLines={1}
               >
                 {item.title}
@@ -423,7 +427,7 @@ export function Library() {
                 }));
               }}
             >
-              <Text style={{ color: mint, fontSize: 22 }}>
+              <Text style={{ color: g.violet, fontSize: 22 }}>
                 {data.favorites.includes(item.id) ? '♥' : '♡'}
               </Text>
             </Pressable>
@@ -470,32 +474,44 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+// 上辺の明るい縁と、下へ落ちる影で、面に厚みを持たせる。
+const lit = {
+  borderWidth: 1,
+  borderColor: g.edge,
+  borderTopColor: g.shine,
+};
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0d1110' },
+  screen: { flex: 1, backgroundColor: g.bg },
   top: { paddingHorizontal: 18, paddingTop: 12, gap: 8 },
-  tag: { color: mint, fontWeight: '800', letterSpacing: 2, fontSize: 11 },
-  heading: { color: 'white', fontSize: 24, fontWeight: '800' },
+  tag: { color: g.violet, fontWeight: '800', letterSpacing: 2, fontSize: 11 },
+  heading: { color: g.text, fontSize: 24, fontWeight: '800' },
   between: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   search: {
-    backgroundColor: '#242a27',
-    borderRadius: 12,
+    backgroundColor: g.well,
+    borderWidth: 1,
+    borderColor: g.edge,
+    borderTopColor: g.shade,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    color: 'white',
+    color: g.text,
     minHeight: 44,
   },
   add: {
-    backgroundColor: mint,
+    ...lit,
+    backgroundColor: g.violet,
+    borderTopColor: 'rgba(255, 255, 255, 0.55)',
     borderRadius: 24,
     paddingHorizontal: 13,
     minHeight: 44,
     justifyContent: 'center',
   },
-  addText: { color: '#102519', fontWeight: '700', fontSize: 13 },
-  filter: { minHeight: 40, justifyContent: 'center' },
+  addPressed: { backgroundColor: '#7486ea', transform: [{ translateY: 1 }] },
+  addText: { color: g.ink, fontWeight: '700', fontSize: 13 },
+  filter: { minHeight: 44, justifyContent: 'center' },
   art: { width: 50, height: 50, overflow: 'hidden', borderRadius: 7 },
   ring: {
     position: 'absolute',
@@ -512,26 +528,44 @@ const s = StyleSheet.create({
     paddingVertical: 9,
     gap: 14,
   },
-  title: { color: 'white', fontSize: 16, fontWeight: '600' },
+  current: { backgroundColor: g.raised },
+  title: { color: g.text, fontSize: 16, fontWeight: '600' },
   selected: {
     fontSize: 20,
     fontWeight: '800',
-    color: 'white',
+    color: g.text,
     marginVertical: 6,
   },
-  meta: { color: '#aebeb6', fontSize: 13, fontVariant: ['tabular-nums'] },
+  meta: { color: g.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
   panel: {
-    backgroundColor: '#1b332a',
+    ...lit,
+    backgroundColor: g.surface,
     borderRadius: 20,
     padding: 16,
     margin: 10,
+    shadowColor: '#020410',
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 10,
   },
-  error: { color: '#ffbda9', fontSize: 13 },
+  error: { color: g.danger, fontSize: 13 },
   button: {
     minWidth: 44,
     minHeight: 48,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  play: { backgroundColor: mint, borderRadius: 28, width: 55, height: 55 },
+  // 押すと少し沈み、面が明るくなる。透明にして消えたように見せない。
+  pressed: { backgroundColor: g.pressed, transform: [{ translateY: 1 }] },
+  play: {
+    ...lit,
+    backgroundColor: g.violet,
+    borderTopColor: 'rgba(255, 255, 255, 0.55)',
+    borderRadius: 28,
+    width: 55,
+    height: 55,
+  },
+  playPressed: { backgroundColor: '#7486ea', transform: [{ translateY: 1 }] },
 });
