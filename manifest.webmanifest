@@ -1,0 +1,14 @@
+{
+  "name": "Spoootify",
+  "short_name": "Spoootify",
+  "description": "自分の MP3 をこの端末だけで聴くプレイヤー",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0e1c",
+  "theme_color": "#0b0e1c",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

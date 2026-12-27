@@ -1,137 +1,892 @@
-import { shuffled, target } from './queue.js';
+import { clock, shuffled, target } from './queue.js';
+import { fingerprint, formatSize, openLibrary } from './library.js';
+import { decodeText, lineAt, parseChords, parseLyrics } from './sheets.js';
 
-const root = document.querySelector('#app');
-root.innerHTML = `
-<header><b>◉　SPOOOTIFY</b><small>LOCAL PLAYER</small></header>
-<section><div id="art" aria-hidden="true"></div>
-<div class="now"><p id="status" aria-live="polite">ローカル再生</p>
-<h1 id="title">好きな曲を聴こう</h1><p id="artist">「＋ MP3を追加」で曲を選択</p>
-<audio controls preload="metadata"></audio>
-<div class="controls">
-<button id="shuffle" aria-pressed="false">シャッフル</button>
-<button id="prev" aria-label="前の曲">◀◀</button>
-<button id="next" aria-label="次の曲">▶▶</button>
-<button id="repeat" aria-pressed="false">リピート</button>
-</div></div></section>
-<div class="head"><h2>ライブラリ</h2><button id="add">＋ MP3を追加</button></div>
+const GB = 1e9;
+const SETTINGS = 'spoootify';
+const REPEAT = { off: 'リピートなし', all: '全曲リピート', one: '1曲リピート' };
+const MODES = {
+  lyrics: {
+    name: '歌詞',
+    files: '.txt,.lrc,text/plain',
+    hint: 'TXT か LRC を登録できます。LRC の時刻があれば、再生に合わせて行が進みます。',
+    example: '[00:12.50]歌詞の1行目\n[00:16.00]歌詞の2行目',
+  },
+  chords: {
+    name: 'コード',
+    files: '.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain',
+    hint: 'ChordPro か、コードを上の行に書いたテキストを登録できます。',
+    example: '[C]歌詞の上に [G]コードが並びます',
+  },
+  tab: {
+    name: 'TAB譜',
+    files: '.txt,.tab,text/plain',
+    hint: '等幅のテキストの TAB 譜を登録できます。弦とフレットの位置はそのまま表示します。',
+    example: 'e|--0--1--3--|\nB|--1--1--0--|',
+  },
+};
+
+const ICONS = {
+  play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
+  pause:
+    '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
+  previous: '<path d="M18.5 6v12L9 12z" fill="currentColor"/><path d="M6 6v12"/>',
+  next: '<path d="M5.5 6v12l9.5-6z" fill="currentColor"/><path d="M18 6v12"/>',
+  shuffle: '<path d="M3 7h3.5l10 10H21M3 17h3.5l3-3M14 9.500 16.500 7H21M18 4l3 3-3 3M18 14l3 3-3 3"/>',
+  repeat: '<path d="M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3"/>',
+  heart:
+    '<path d="M12 20S4 15.200 4 9.500A4.300 4.300 0 0 1 12 7.200 4.300 4.300 0 0 1 20 9.500C20 15.200 12 20 12 20z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/>',
+  volume: '<path d="M4 9.500v5h3.500L12 18V6L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  music: '<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
+  notes: '<path d="M5 6h14M5 11h14M5 16h8"/>',
+};
+const icon = (name) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const addButton = (label = 'MP3を追加') =>
+  `<button type="button" class="primary" data-add>${icon('add')}<span>${label}</span></button>`;
+
+// ここには固定の文字だけを書く。曲名や歌詞は必ず textContent で入れる。
+const app = document.querySelector('#app');
+app.className = 'app';
+app.dataset.view = 'library';
+app.innerHTML = `
+<header class="top">
+  <h1 class="logo">Spoootify</h1>
+  <label class="search">${icon('search')}<input type="search" id="search" placeholder="曲を検索" aria-label="曲を検索"></label>
+  ${addButton()}
+</header>
+<main>
+  <section class="library glass" aria-label="ライブラリ">
+    <div class="bar">
+      <div class="chips" role="group" aria-label="表示する曲">
+        <button type="button" id="filterAll" aria-pressed="true">すべて</button>
+        <button type="button" id="filterLiked" aria-pressed="false">お気に入り</button>
+      </div>
+      <button type="button" id="storage" class="storage" aria-haspopup="dialog">
+        <span id="usage"></span><meter id="meter" min="0" max="1" value="0" aria-hidden="true"></meter>
+      </button>
+    </div>
+    <p id="notice" class="notice" role="status"></p>
+    <ul id="list"></ul>
+  </section>
+  <section class="stage glass" aria-label="再生中の曲">
+    <div class="now">
+      <div class="art" id="art" aria-hidden="true"></div>
+      <div class="names"><p id="status" aria-live="polite">曲を選んでください</p><h2 id="title">好きな曲を聴こう</h2><p id="note">この端末のMP3だけを再生します</p></div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="練習用の表示">
+      ${Object.entries(MODES)
+        .map(
+          ([key, mode]) =>
+            `<button type="button" role="tab" id="tab-${key}" data-mode="${key}" aria-controls="sheet">${mode.name}</button>`,
+        )
+        .join('')}
+    </div>
+    <div class="tools">
+      <span id="source"></span>
+      <select id="rate" aria-label="再生の速さ"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+      <button type="button" id="smaller" aria-label="文字を小さく">A−</button>
+      <button type="button" id="larger" aria-label="文字を大きく">A＋</button>
+      <button type="button" id="edit">編集</button>
+    </div>
+    <div id="sheet" role="tabpanel" tabindex="0"></div>
+  </section>
+</main>
+<footer class="dock glass" aria-label="プレイヤー">
+  <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" disabled><time id="duration">0:00</time></div>
+  <button type="button" class="mini" id="mini" aria-label="再生中の曲と譜面を開く"><span class="art" id="miniArt" aria-hidden="true"></span><span id="miniTitle">曲が選ばれていません</span></button>
+  <div class="controls">
+    <button type="button" id="shuffle" class="round" aria-label="シャッフル" aria-pressed="false">${icon('shuffle')}</button>
+    <button type="button" id="prev" class="round" aria-label="前の曲">${icon('previous')}</button>
+    <button type="button" id="play" class="round play" aria-label="再生">${icon('play')}</button>
+    <button type="button" id="next" class="round" aria-label="次の曲">${icon('next')}</button>
+    <button type="button" id="repeat" class="round" aria-label="${REPEAT.off}" aria-pressed="false">${icon('repeat')}<b></b></button>
+  </div>
+  <div class="extra">
+    <label class="volume">${icon('volume')}<input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="音量"></label>
+  </div>
+</footer>
+<nav class="views" aria-label="画面の切り替え">
+  <button type="button" data-view="library" aria-current="page">${icon('music')}<span>ライブラリ</span></button>
+  ${addButton('追加')}
+  <button type="button" data-view="stage">${icon('notes')}<span>再生・譜面</span></button>
+</nav>
 <input id="picker" hidden multiple type="file" accept=".mp3,audio/mpeg">
-<input type="search" id="search" placeholder="曲を検索" aria-label="曲を検索">
-<div id="list"></div><p>選んだファイルはこのページ内で再生します。ページを閉じると追加した曲は一覧から消えます。</p>`;
+<input id="sheetPicker" hidden type="file">
+<audio preload="metadata"></audio>
+<dialog id="editor" class="glass" aria-labelledby="editorTitle"><form method="dialog">
+  <h2 id="editorTitle"></h2><p id="editorHint"></p>
+  <textarea id="text" rows="12" spellcheck="false" aria-label="本文"></textarea>
+  <p class="notice" id="editorError" role="alert"></p>
+  <div class="actions"><button type="button" id="detach" class="danger">登録を解除</button><button type="button" id="fromFile">ファイルから</button><button value="cancel">やめる</button><button type="button" id="save" class="primary">保存</button></div>
+</form></dialog>
+<dialog id="remove" class="glass" aria-labelledby="removeTitle"><form method="dialog">
+  <h2 id="removeTitle">この曲を削除しますか</h2><p id="removeText"></p>
+  <div class="actions"><button value="cancel">やめる</button><button type="button" id="removeNow" class="danger">削除</button></div>
+</form></dialog>
+<dialog id="capacity" class="glass" aria-labelledby="capacityTitle"><form method="dialog">
+  <h2 id="capacityTitle">端末の保存</h2>
+  <dl><dt>曲数</dt><dd id="songs"></dd><dt>音源の容量</dt><dd id="used"></dd><dt>ブラウザが使える残り</dt><dd id="free"></dd><dt>自動削除からの保護</dt><dd id="kept"></dd></dl>
+  <label>目安の上限 <input type="number" id="limit" min="1" max="500" step="1" inputmode="numeric"> GB</label>
+  <p id="capacityNote"></p>
+  <div class="actions"><button value="cancel" class="primary">閉じる</button></div>
+</form></dialog>`;
+
 const el = (id) => document.getElementById(id);
-const audio = root.querySelector('audio');
-const tracks = [];
-let index = 0,
-  order = [],
-  random = false,
-  repeat = 'off';
-function draw() {
-  const list = el('list');
-  list.replaceChildren();
-  tracks.forEach((t, i) => {
-    if (
-      !(t.title + ' ' + t.artist)
-        .toLowerCase()
-        .includes(el('search').value.trim().toLowerCase())
-    )
-      return;
-    const row = document.createElement('button');
+const audio = app.querySelector('audio');
+const all = (selector) => [...app.querySelectorAll(selector)];
+
+let library;
+let tracks = [];
+let order = [];
+let currentId = null;
+let sheets = {};
+let mode = 'lyrics';
+let lines = null; // 時刻付き歌詞を表示しているときだけ { lines, nodes, active }
+let loading = 0; // 曲を続けて選んだとき、古い読み込みの結果を捨てる番号
+let resumeAt = 0;
+let upcoming = null; // 次の曲の音源。画面を消していても曲送りを途切れさせない
+let handsOff = 0;
+let settings = {
+  id: null,
+  time: 0,
+  random: false,
+  repeat: 'off',
+  liked: false,
+  limit: 10,
+  zoom: 1,
+  volume: 1,
+  mode: 'lyrics',
+};
+
+const current = () => tracks.find((track) => track.id === currentId);
+const total = () => tracks.reduce((sum, track) => sum + track.size, 0);
+const hue = (id) =>
+  [...id].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+
+function restoreSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS));
+    for (const key of Object.keys(settings))
+      if (key === 'id' ? typeof saved?.id === 'string' : typeof saved?.[key] === typeof settings[key])
+        settings[key] = saved[key];
+  } catch {}
+  if (!(settings.repeat in REPEAT)) settings.repeat = 'off';
+  if (!(settings.mode in MODES)) settings.mode = 'lyrics';
+  settings.zoom = Math.min(2, Math.max(0.7, settings.zoom));
+  settings.volume = Math.min(1, Math.max(0, settings.volume));
+  settings.limit = Math.min(500, Math.max(1, settings.limit));
+}
+
+function saveSettings() {
+  // 読み込みが終わる前に閉じても、前回の再生位置を 0 で上書きしない。
+  const time = resumeAt || audio.currentTime || 0;
+  Object.assign(settings, { id: currentId, time });
+  try {
+    localStorage.setItem(SETTINGS, JSON.stringify(settings));
+  } catch {}
+}
+
+const say = (text) => (el('status').textContent = text);
+const notify = (text) => (el('notice').textContent = text);
+
+// ---- 一覧 ----
+
+function visibleTracks() {
+  const words = el('search').value.trim().toLowerCase();
+  return tracks.filter(
+    (track) =>
+      (!settings.liked || track.liked) &&
+      track.title.toLowerCase().includes(words),
+  );
+}
+
+function rowButton(name, label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'round';
+  button.innerHTML = icon(name);
+  button.setAttribute('aria-label', label);
+  button.onclick = action;
+  return button;
+}
+
+function drawList() {
+  const rows = visibleTracks().map((track) => {
+    const row = document.createElement('li');
+    const song = document.createElement('button');
+    const art = document.createElement('span');
+    const names = document.createElement('span');
+    const title = document.createElement('b');
+    const detail = document.createElement('small');
     row.className = 'track';
-    row.setAttribute('aria-current', String(i === index));
-    row.textContent =
-      (i === index ? '▶' : String(i + 1).padStart(2, '0')) + '　 ' + t.title;
-    row.onclick = () => choose(i);
-    list.append(row);
+    row.dataset.id = track.id;
+    song.type = 'button';
+    song.className = 'song';
+    if (track.id === currentId) song.setAttribute('aria-current', 'true');
+    art.className = 'art';
+    art.style.setProperty('--hue', hue(track.id));
+    art.setAttribute('aria-hidden', 'true');
+    title.textContent = track.title;
+    detail.textContent = formatSize(track.size);
+    names.append(title, detail);
+    song.append(art, names);
+    song.onclick = () => choose(track.id);
+    const like = rowButton('heart', track.title + 'をお気に入り', () => toggleLike(track.id));
+    like.setAttribute('aria-pressed', String(Boolean(track.liked)));
+    row.append(
+      song,
+      like,
+      rowButton('trash', track.title + 'を削除', () => askRemove(track)),
+    );
+    return row;
   });
-  if (!list.childElementCount)
-    list.textContent = tracks.length
-      ? '該当する曲がありません'
-      : 'MP3は複数まとめて選べます。';
+  if (!rows.length) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = !tracks.length
+      ? 'まだ曲がありません。「追加」から、自分のMP3をまとめて選べます。'
+      : settings.liked && !el('search').value.trim()
+        ? 'お気に入りはまだありません。曲の♡を押すと、ここに並びます。'
+        : '該当する曲がありません。';
+    rows.push(empty);
+  }
+  el('list').replaceChildren(...rows);
+  el('filterAll').setAttribute('aria-pressed', String(!settings.liked));
+  el('filterLiked').setAttribute('aria-pressed', String(settings.liked));
+  const used = total();
+  el('usage').textContent = `${tracks.length}曲・${formatSize(used)} / ${settings.limit} GB`;
+  el('meter').value = Math.min(1, used / (settings.limit * GB));
 }
-function choose(i, play = true) {
-  index = i;
-  const t = tracks[i];
-  audio.src = t.url;
-  el('title').textContent = t.title;
-  el('artist').textContent = t.artist;
-  el('art').style.filter = 'hue-rotate(' + i * 95 + 'deg)';
-  el('status').textContent = '再生待ち';
+
+async function toggleLike(id) {
+  const track = tracks.find((item) => item.id === id);
+  const changed = { ...track, liked: !track.liked };
+  try {
+    await library.update(changed);
+  } catch {
+    return notify('お気に入りを保存できませんでした。');
+  }
+  tracks = tracks.map((item) => (item.id === id ? changed : item));
+  const place = rowOf(id)?.querySelector('[aria-pressed]') === document.activeElement;
+  drawList();
+  if (place) rowOf(id)?.querySelector('[aria-pressed]').focus();
+}
+
+const rowOf = (id) => all('.track').find((row) => row.dataset.id === id);
+
+// ---- 取り込みと削除 ----
+
+async function addFiles(files) {
+  const added = [];
+  const skipped = { same: 0, bad: 0, full: 0, failed: 0 };
+  notify('追加しています…');
+  for (const file of files) {
+    if (!/\.mp3$/i.test(file.name) || !file.size) {
+      skipped.bad++;
+      continue;
+    }
+    if (total() + file.size > settings.limit * GB) {
+      skipped.full++;
+      continue;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const id = await fingerprint(file, buffer);
+      if (tracks.some((track) => track.id === id)) {
+        skipped.same++;
+        continue;
+      }
+      const track = {
+        id,
+        title: file.name.slice(0, -4),
+        size: file.size,
+        added: Date.now() + added.length / 1000,
+        liked: false,
+      };
+      await library.add(track, new Blob([buffer], { type: 'audio/mpeg' }));
+      tracks.push(track);
+      order.push(id);
+      added.push(id);
+    } catch (error) {
+      if (error?.name === 'ConstraintError') skipped.same++;
+      else if (error?.name === 'QuotaExceededError') skipped.full++;
+      else skipped.failed++;
+    }
+  }
+  if (added.length && library.persistent)
+    navigator.storage?.persist?.().catch(() => {});
+  notify(
+    [
+      added.length && `${added.length}曲を追加しました。`,
+      skipped.same && `${skipped.same}曲は追加済みです。`,
+      skipped.bad && `${skipped.bad}件はMP3ではありません。`,
+      skipped.full && `${skipped.full}曲は容量が足りず、追加していません。`,
+      skipped.failed && `${skipped.failed}曲は読み込めませんでした。`,
+    ]
+      .filter(Boolean)
+      .join(''),
+  );
+  upcoming = null;
+  if (added.length) {
+    el('search').value = '';
+    settings.liked = false;
+    if (settings.random) makeOrder(audio.paused ? added[0] : currentId);
+    if (audio.paused) return choose(added[0]);
+  }
+  drawList();
+  prepareNext();
+}
+
+let removing = null;
+function askRemove(track) {
+  removing = track.id;
+  el('removeText').textContent =
+    `「${track.title}」と登録した歌詞・コード・TAB譜を、この端末のSpoootifyから消します。元のMP3ファイルは消えません。`;
+  el('remove').showModal();
+}
+
+async function removeTrack(id) {
+  try {
+    await library.remove(id);
+  } catch {
+    return notify('削除できませんでした。');
+  }
+  tracks = tracks.filter((track) => track.id !== id);
+  order = order.filter((item) => item !== id);
+  upcoming = null;
+  if (id === currentId) unload();
+  notify('削除しました。元のMP3ファイルは残っています。');
+  drawList();
+  prepareNext();
+}
+
+// ---- 再生 ----
+
+function release() {
+  if (audio.src) URL.revokeObjectURL(audio.src);
+}
+
+function unload() {
+  loading++;
+  audio.pause();
+  release();
+  audio.removeAttribute('src');
+  audio.load();
+  currentId = null;
+  resumeAt = 0;
+  sheets = {};
+  showTrack();
+  saveSettings();
+}
+
+function showTrack() {
+  const track = current();
+  el('title').textContent = track?.title ?? '好きな曲を聴こう';
+  el('miniTitle').textContent = track?.title ?? '曲が選ばれていません';
+  el('note').textContent = track
+    ? formatSize(track.size)
+    : 'この端末のMP3だけを再生します';
+  for (const id of ['art', 'miniArt'])
+    el(id).style.setProperty('--hue', track ? hue(track.id) : 228);
+  el('seek').disabled = true;
+  if (!track) say('曲を選んでください');
+  drawTime();
+  drawSheet();
+}
+
+async function choose(id, play = true, time = 0) {
+  const turn = ++loading;
+  const ready = upcoming?.id === id ? upcoming.blob : null;
+  currentId = id;
+  resumeAt = time;
+  sheets = {};
+  // 音源を待つ間に前の曲が鳴り続けないよう止める。曲送りの準備ができていれば待たない。
+  if (!ready) audio.pause();
+  let blob = ready;
+  try {
+    blob ??= await library.audio(id);
+  } catch {}
+  if (turn !== loading) return;
+  release();
+  if (!blob) {
+    audio.removeAttribute('src');
+    showTrack();
+    drawList();
+    return say('保存した音源を読めません。追加し直してください');
+  }
+  audio.src = URL.createObjectURL(blob);
+  audio.playbackRate = Number(el('rate').value);
+  showTrack();
+  say(play ? '読み込み中' : '前回の続きから');
+  drawList();
+  const track = current();
   if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined')
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title,
-      artist: t.artist,
-    });
-  draw();
-  if (play)
-    audio.play().catch((e) => {
-      if (e.name !== 'AbortError')
-        el('status').textContent = '再生できません。ファイルを確認してください';
-    });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: 'Spoootify' });
+  if (play) start();
+  saveSettings();
+  prepareNext();
+  try {
+    const found = await library.sheets(id);
+    if (turn === loading) {
+      sheets = found;
+      drawSheet();
+    }
+  } catch {
+    if (turn === loading) say('歌詞・譜面を読み込めませんでした');
+  }
 }
+
+function start() {
+  audio.play().catch((error) => {
+    if (error.name === 'NotAllowedError') say('再生ボタンを押してください');
+    else if (error.name !== 'AbortError')
+      say('再生できません。別の曲を選んでください');
+  });
+}
+
+function makeOrder(first = currentId) {
+  const ids = tracks.map((track) => track.id);
+  order = settings.random && first ? shuffled(ids, first) : ids;
+}
+
+async function prepareNext() {
+  const id = currentId && target(order, currentId, 1, settings.repeat, false);
+  if (!id || id === currentId || upcoming?.id === id) return;
+  try {
+    const blob = await library.audio(id);
+    if (blob && target(order, currentId, 1, settings.repeat, false) === id)
+      upcoming = { id, blob };
+  } catch {}
+}
+
 function step(by, ended = false) {
   if (!tracks.length) return;
-  const next = target(order, index, by, repeat, ended);
-  if (next === null) {
+  if (!currentId) return choose(tracks[0].id);
+  const id = target(order, currentId, by, settings.repeat, ended);
+  if (id === null) {
     audio.currentTime = 0;
-    el('status').textContent = '再生終了';
-  } else choose(next);
+    say('再生終了');
+    saveSettings();
+  } else if (id === currentId) {
+    audio.currentTime = 0;
+    start();
+  } else choose(id);
 }
-el('prev').onclick = () => step(-1);
-el('next').onclick = () => step(1);
-audio.onended = () => step(1, true);
-audio.onplaying = () => (el('status').textContent = '再生中');
+
+function drawTime() {
+  const length = Number.isFinite(audio.duration) ? audio.duration : 0;
+  const time = resumeAt || audio.currentTime || 0;
+  const seek = el('seek');
+  seek.max = length;
+  seek.value = time;
+  seek.style.setProperty('--done', (length ? (time / length) * 100 : 0) + '%');
+  seek.setAttribute('aria-valuetext', `${clock(time)} / ${clock(length)}`);
+  el('elapsed').textContent = clock(time);
+  el('duration').textContent = clock(length);
+  followLyrics(time);
+}
+
+function tick() {
+  drawTime();
+  if (!audio.paused) requestAnimationFrame(tick);
+}
+
+function showPlaying() {
+  const playing = !audio.paused;
+  el('play').innerHTML = icon(playing ? 'pause' : 'play');
+  el('play').setAttribute('aria-label', playing ? '一時停止' : '再生');
+  app.classList.toggle('playing', playing);
+}
+
+function seekTo(time) {
+  resumeAt = 0;
+  audio.currentTime = time;
+  handsOff = 0;
+  drawTime();
+}
+
+audio.onloadedmetadata = () => {
+  if (resumeAt && resumeAt < audio.duration) audio.currentTime = resumeAt;
+  resumeAt = 0;
+  el('seek').disabled = false;
+  drawTime();
+};
+audio.onplaying = () => {
+  say('再生中');
+  requestAnimationFrame(tick);
+};
+audio.onplay = showPlaying;
 audio.onpause = () => {
-  if (!audio.ended && audio.paused) el('status').textContent = '一時停止';
+  showPlaying();
+  if (!audio.ended && audio.src) say('一時停止');
+  saveSettings();
 };
-audio.onerror = () =>
-  (el('status').textContent = '再生できません。別の曲を選んでください');
-el('shuffle').onclick = () => {
-  if (!tracks.length) return;
-  random = !random;
-  el('shuffle').setAttribute('aria-pressed', String(random));
-  const ids = tracks.map((_, i) => i);
-  order = random ? shuffled(ids, index) : ids;
+audio.onseeked = drawTime;
+audio.onended = () => step(1, true);
+audio.onerror = () => {
+  if (audio.getAttribute('src')) say('再生できません。別の曲を選んでください');
 };
-el('repeat').onclick = () => {
-  repeat = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
-  el('repeat').textContent = {
-    off: 'リピート',
-    all: '全曲反復',
-    one: '1曲反復',
-  }[repeat];
-  el('repeat').setAttribute('aria-pressed', String(repeat !== 'off'));
+let savedAt = 0;
+audio.ontimeupdate = () => {
+  if (Math.abs(audio.currentTime - savedAt) < 5) return;
+  savedAt = audio.currentTime;
+  saveSettings();
 };
-el('search').oninput = draw;
-el('add').onclick = () => el('picker').click();
-el('picker').onchange = () => {
-  const first = tracks.length;
-  for (const f of el('picker').files) {
-    if (!/\.mp3$/i.test(f.name) || !f.size) continue;
-    order.push(tracks.length);
-    tracks.push({
-      title: f.name.slice(0, -4),
-      artist: 'この端末',
-      url: URL.createObjectURL(f),
-    });
+
+// ---- 歌詞・コード・TAB譜 ----
+
+function drawSheet() {
+  mode = settings.mode;
+  for (const tab of all('[role=tab]')) {
+    const chosen = tab.dataset.mode === mode;
+    tab.setAttribute('aria-selected', String(chosen));
+    tab.tabIndex = chosen ? 0 : -1;
   }
-  el('picker').value = '';
-  el('search').value = '';
-  if (tracks.length > first) {
-    if (random)
-      order = shuffled(
-        tracks.map((_, i) => i),
-        first,
-      );
-    choose(first);
-  } else el('status').textContent = 'MP3を選んでください';
-};
-if ('mediaSession' in navigator) {
-  for (const [action, fn] of [
-    ['nexttrack', () => step(1)],
-    ['previoustrack', () => step(-1)],
-  ]) {
-    try {
-      navigator.mediaSession.setActionHandler(action, fn);
-    } catch {}
+  const box = el('sheet');
+  const sheet = sheets[mode];
+  box.setAttribute('aria-labelledby', 'tab-' + mode);
+  box.className = 'sheet ' + mode;
+  box.style.setProperty('--zoom', settings.zoom);
+  box.scrollTo(0, 0);
+  lines = null;
+  handsOff = 0;
+  el('source').textContent = sheet?.name ?? '';
+  for (const id of ['smaller', 'larger', 'edit']) el(id).hidden = !sheet;
+  if (!sheet) return box.replaceChildren(emptySheet());
+  if (mode === 'lyrics') drawLyrics(box, sheet.text);
+  else if (mode === 'chords') box.replaceChildren(...parseChords(sheet.text).map(chordLine));
+  else {
+    const pre = document.createElement('pre');
+    pre.textContent = sheet.text;
+    box.replaceChildren(pre);
+  }
+  drawTime();
+}
+
+function emptySheet() {
+  const box = document.createElement('div');
+  const text = document.createElement('p');
+  box.className = 'empty';
+  if (!currentId) {
+    text.textContent = '曲を選ぶと、歌詞・コード・TAB譜を曲ごとに登録できます。';
+    box.append(text);
+    return box;
+  }
+  const note = document.createElement('p');
+  const write = document.createElement('button');
+  const file = document.createElement('button');
+  text.textContent = MODES[mode].hint;
+  note.textContent = '自分で用意したものか、利用の許可を得たものだけを使ってください。';
+  write.type = file.type = 'button';
+  write.textContent = '入力する';
+  write.onclick = openEditor;
+  file.textContent = 'ファイルを選ぶ';
+  file.className = 'primary';
+  file.onclick = () => {
+    openEditor();
+    pickSheet();
+  };
+  box.append(text, file, write, note);
+  return box;
+}
+
+function drawLyrics(box, text) {
+  const lyrics = parseLyrics(text);
+  const nodes = lyrics.lines.map((line) => {
+    const node = document.createElement(lyrics.timed ? 'button' : 'p');
+    node.textContent = line.text || (lyrics.timed ? '♪' : '\u00a0');
+    if (lyrics.timed) {
+      node.type = 'button';
+      node.onclick = () => seekTo(line.time);
+    }
+    return node;
+  });
+  if (lyrics.skipped) {
+    const note = document.createElement('p');
+    note.className = 'aside';
+    note.textContent = `時刻のない${lyrics.skipped}行は表示していません。`;
+    nodes.unshift(note);
+    lyrics.lines.unshift({ time: -1 });
+  }
+  box.replaceChildren(...nodes);
+  if (lyrics.timed) lines = { lines: lyrics.lines, nodes, active: null };
+}
+
+function chordLine(line) {
+  const row = document.createElement('div');
+  if (line.note !== undefined) {
+    row.className = 'aside';
+    row.textContent = line.note;
+  } else if (line.parts) {
+    row.className = 'chordline';
+    for (const part of line.parts) {
+      const cell = document.createElement('span');
+      const chord = document.createElement('b');
+      const word = document.createElement('span');
+      chord.textContent = part.chord || '\u00a0';
+      word.textContent = part.text || '\u00a0';
+      cell.append(chord, word);
+      row.append(cell);
+    }
+  } else {
+    row.className = 'verbatim';
+    row.textContent = line.text || '\u00a0';
+  }
+  return row;
+}
+
+function followLyrics(time) {
+  if (!lines) return;
+  const active = lineAt(lines.lines, time);
+  if (active === lines.active) return;
+  lines.nodes[lines.active]?.removeAttribute('aria-current');
+  lines.active = active;
+  const node = lines.nodes[active];
+  if (!node) return;
+  if (node.type === 'button') node.setAttribute('aria-current', 'true');
+  // 自分でスクロールした直後は、読んでいる位置を動かさない。
+  if (performance.now() < handsOff) return;
+  const box = el('sheet');
+  box.scrollTo({
+    top: node.offsetTop - (box.clientHeight - node.offsetHeight) / 2,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
+}
+
+let editing = null; // 開いたときの曲と種類。編集中に曲が進んでも保存先は変わらない
+function openEditor() {
+  editing = { id: currentId, mode, name: sheets[mode]?.name ?? '' };
+  el('editorTitle').textContent = `${current().title} の${MODES[mode].name}`;
+  el('editorHint').textContent = MODES[mode].hint;
+  el('text').value = sheets[mode]?.text ?? '';
+  el('text').placeholder = MODES[mode].example;
+  el('editorError').textContent = '';
+  el('detach').hidden = !sheets[mode];
+  el('editor').showModal();
+}
+
+function pickSheet() {
+  el('sheetPicker').accept = MODES[editing.mode].files;
+  el('sheetPicker').click();
+}
+
+async function storeSheet(sheet) {
+  const { id, mode: kind } = editing;
+  try {
+    // 別の種類をほかの画面で編集していても消さないよう、保存の直前に読み直す。
+    const latest = { ...(await library.sheets(id)) };
+    if (sheet) latest[kind] = sheet;
+    else delete latest[kind];
+    await library.saveSheets(id, latest);
+    if (id === currentId) {
+      sheets = latest;
+      drawSheet();
+    }
+    el('editor').close();
+  } catch {
+    el('editorError').textContent = '保存できませんでした。端末の空き容量を確認してください。';
   }
 }
-draw();
+
+// ---- 容量 ----
+
+async function openCapacity() {
+  el('songs').textContent = tracks.length + '曲';
+  el('used').textContent = formatSize(total());
+  el('limit').value = settings.limit;
+  el('free').textContent = el('kept').textContent = '確認できません';
+  el('capacityNote').textContent = library.persistent
+    ? '上限を超える曲は追加しません。保存した曲を自動で消すこともありません。ブラウザの「サイトデータを削除」や、端末の空き不足で消えることがあるため、元のMP3は残してください。'
+    : 'この開き方では端末に保存できません。画面を閉じると、曲・歌詞・譜面は消えます。';
+  el('capacity').showModal();
+  if (!library.persistent || !navigator.storage) return;
+  try {
+    const { quota = 0, usage = 0 } = await navigator.storage.estimate();
+    el('free').textContent = '約 ' + formatSize(Math.max(0, quota - usage));
+    el('kept').textContent = (await navigator.storage.persisted())
+      ? '有効'
+      : '無効（空きが減ると消えることがあります）';
+  } catch {}
+}
+
+// ---- 操作 ----
+
+function show(view) {
+  app.dataset.view = view;
+  for (const button of all('.views [data-view]'))
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  if (view === 'stage' && lines) {
+    lines.active = null;
+    drawTime();
+  }
+}
+
+function drawModes() {
+  el('shuffle').setAttribute('aria-pressed', String(settings.random));
+  el('repeat').setAttribute('aria-pressed', String(settings.repeat !== 'off'));
+  el('repeat').setAttribute('aria-label', REPEAT[settings.repeat]);
+  el('repeat').querySelector('b').textContent = settings.repeat === 'one' ? '1' : '';
+}
+
+function connect() {
+  for (const button of all('[data-add]')) button.onclick = () => el('picker').click();
+  el('picker').onchange = async () => {
+    const files = [...el('picker').files];
+    el('picker').value = '';
+    if (files.length) await addFiles(files);
+  };
+  el('search').oninput = drawList;
+  el('filterAll').onclick = () => filterLiked(false);
+  el('filterLiked').onclick = () => filterLiked(true);
+  el('play').onclick = () => {
+    if (!currentId) return step(1);
+    if (audio.paused) start();
+    else audio.pause();
+  };
+  el('prev').onclick = () => step(-1);
+  el('next').onclick = () => step(1);
+  el('seek').oninput = () => seekTo(Number(el('seek').value));
+  el('shuffle').onclick = () => {
+    settings.random = !settings.random;
+    makeOrder();
+    changeOrder();
+  };
+  el('repeat').onclick = () => {
+    const kinds = Object.keys(REPEAT);
+    settings.repeat = kinds[(kinds.indexOf(settings.repeat) + 1) % kinds.length];
+    changeOrder();
+  };
+  el('rate').onchange = () => (audio.playbackRate = Number(el('rate').value));
+  el('volume').oninput = () => {
+    settings.volume = audio.volume = Number(el('volume').value);
+    el('volume').style.setProperty('--done', settings.volume * 100 + '%');
+    saveSettings();
+  };
+  for (const button of all('.views [data-view]'))
+    button.onclick = () => show(button.dataset.view);
+  el('mini').onclick = () => show('stage');
+
+  const tabs = all('[role=tab]');
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => {
+      settings.mode = tab.dataset.mode;
+      drawSheet();
+      saveSettings();
+    };
+    tab.onkeydown = (event) => {
+      const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!by) return;
+      event.preventDefault();
+      const next = tabs[(i + by + tabs.length) % tabs.length];
+      next.click();
+      next.focus();
+    };
+  });
+  for (const [id, by] of [
+    ['smaller', -0.1],
+    ['larger', 0.1],
+  ])
+    el(id).onclick = () => {
+      settings.zoom = Math.round(Math.min(2, Math.max(0.7, settings.zoom + by)) * 10) / 10;
+      el('sheet').style.setProperty('--zoom', settings.zoom);
+      saveSettings();
+    };
+  for (const name of ['wheel', 'touchmove', 'pointerdown'])
+    el('sheet').addEventListener(name, () => (handsOff = performance.now() + 4000), {
+      passive: true,
+    });
+  el('edit').onclick = openEditor;
+  el('fromFile').onclick = pickSheet;
+  el('sheetPicker').onchange = async () => {
+    const file = el('sheetPicker').files[0];
+    el('sheetPicker').value = '';
+    if (!file) return;
+    try {
+      el('text').value = decodeText(await file.slice(0, 1024 * 1024).arrayBuffer());
+      editing.name = file.name;
+      el('editorError').textContent = '';
+    } catch (error) {
+      el('editorError').textContent = error.message + '。';
+    }
+  };
+  el('save').onclick = () => {
+    const text = el('text').value;
+    if (!text.trim())
+      return (el('editorError').textContent = '内容を入れてください。');
+    try {
+      decodeText(new TextEncoder().encode(text).buffer);
+    } catch (error) {
+      return (el('editorError').textContent = error.message + '。');
+    }
+    return storeSheet({ text, name: editing.name });
+  };
+  el('detach').onclick = () => storeSheet(null);
+  el('removeNow').onclick = () => {
+    el('remove').close();
+    return removeTrack(removing);
+  };
+  el('storage').onclick = openCapacity;
+  el('limit').onchange = () => {
+    const limit = Math.round(Number(el('limit').value));
+    if (limit >= 1 && limit <= 500) settings.limit = limit;
+    el('limit').value = settings.limit;
+    saveSettings();
+    drawList();
+  };
+  addEventListener('pagehide', saveSettings);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveSettings();
+  });
+  if ('mediaSession' in navigator)
+    for (const [action, handler] of [
+      ['nexttrack', () => step(1)],
+      ['previoustrack', () => step(-1)],
+    ])
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {}
+}
+
+function filterLiked(liked) {
+  settings.liked = liked;
+  drawList();
+  saveSettings();
+}
+
+function changeOrder() {
+  upcoming = null;
+  drawModes();
+  saveSettings();
+  prepareNext();
+}
+
+async function begin() {
+  restoreSettings();
+  library = await openLibrary();
+  tracks = (await library.tracks()).sort((a, b) => a.added - b.added);
+  audio.volume = el('volume').value = settings.volume;
+  el('volume').style.setProperty('--done', settings.volume * 100 + '%');
+  connect();
+  drawModes();
+  const { id, time } = settings;
+  if (tracks.some((track) => track.id === id)) {
+    makeOrder(id);
+    await choose(id, false, time);
+  } else {
+    makeOrder();
+    showTrack();
+    drawList();
+  }
+  if (!library.persistent)
+    notify('この開き方では端末に保存できません。画面を閉じると曲は消えます。');
+  if (globalThis.isSecureContext && 'serviceWorker' in navigator && location.protocol !== 'file:')
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  app.dataset.ready = 'true';
+}
+
+begin().catch(() => notify('保存した曲を読み込めませんでした。画面を開き直してください。'));

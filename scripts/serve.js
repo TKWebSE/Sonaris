@@ -15,15 +15,16 @@ import { fileURLToPath } from "node:url";
 // 配信対象のルート（リポジトリ直下）。
 export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// 配信を許可するパス。ルート直下の index.html と src/ 以下だけに絞り、
+// 配信を許可するパス。ルート直下の画面用ファイルと src/ 以下だけに絞り、
 // .git や scripts などは返さない。
-const ALLOWED = [/^\/index\.html$/, /^\/src\/[\w./-]+$/];
+const ALLOWED = [/^\/(?:index\.html|sw\.js|manifest\.webmanifest|icon\.svg)$/, /^\/src\/[\w./-]+$/];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
 };
