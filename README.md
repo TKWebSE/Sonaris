@@ -19,6 +19,10 @@ npm test
 
 「＋ MP3を追加」で選んだファイルをアプリ専用領域にコピーします。曲名をタップすると再生します。ハートはお気に入りです。絞り込み中も再生順にはライブラリ全体を使います。再生位置を定期保存し、次の起動では自動再生せずに復帰します。アプリ削除でコピーと再生状態が消えます。原本を残してください。
 
+同じサイズ・同じMD5のMP3は重複として省きます。曲ごとの「削除」は確認後、表示したアプリ内コピーだけを削除します。起動時に保存一覧をアプリ内の `track-*.mp3` と照合し、曲名を復元できない場合はファイル名を使います。不正な一覧は次回保存時に `playback-original-*.json` に退避します。再生位置やお気に入りは復元できない場合があります。
+
+expo-audio 57.0.5 の単曲プレイヤーでは、ロック画面の再生・一時停止と早送り・巻き戻しを設定しています。ロック画面・イヤホンの次曲／前曲ボタンには未対応です。手動の曲送りはアプリ内で操作してください。ロック中の自動曲送りは実機未確認です。
+
 実機で確認する項目は、曲末の自動送り、1曲・全曲反復、画面ロック中の再生と一時停止、イヤホン着脱、着信中断、再起動時の位置復元、破損MP3の後に別の曲を選べることです。音源を読み込めないときは別の曲を選んでください。
 
 ## PC とスマホブラウザ
@@ -51,7 +55,7 @@ npm test
 
 ### 同じ自宅Wi-FiでiPhoneから試す
 
-1. Windows PCでNode.jsを使います。配布ZIPを展開し、Spoootify.html、phone.cjs、phone.cmd を同じフォルダに置きます。ソースから準備する場合は `node scripts/portable.js scripts/Spoootify.html` を実行します。
+1. Windows PCでNode.jsを使います。ZIPを使う場合は展開し、Spoootify.html、phone.cjs、phone.cmd を同じフォルダに置きます。ソースから準備する場合は `node scripts/portable.js scripts/Spoootify.html` を実行します。ZIPは PowerShell で `Compress-Archive -Path scripts/Spoootify.html,scripts/phone.cjs,scripts/phone.cmd -DestinationPath Spoootify.zip` として作成できます。
 2. PCとiPhoneを信頼できる同じ自宅Wi-Fiに接続して、PCで phone.cmd を起動します。
 3. 表示されたURLをiPhoneのSafariに入力します。ファイルを選ぶときはiPhoneの「ファイル」からMP3を選びます。PCから配信するのはプレイヤーのHTMLだけです。
 4. 終了時はPC側で Ctrl+C を押します。URLは起動ごとに変わります。外部へのポート公開は不要です。ブラウザ版のバックグラウンド動作はOS・ブラウザに依存します。

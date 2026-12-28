@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
   FlatList,
   Pressable,
@@ -17,7 +18,15 @@ import {
   setAudioModeAsync,
 } from 'expo-audio';
 import { clock, shuffled, target } from '../src/queue';
-import { restore, save, source, importMusic, Session, Track } from './storage';
+import {
+  removeCopy,
+  restore,
+  save,
+  source,
+  importMusic,
+  Session,
+  Track,
+} from './storage';
 import { glass as g } from './theme';
 
 const palette = ['#fa996b', '#a795ff', '#69c0de', '#c6cf75'];
@@ -81,24 +90,23 @@ type Props = {
   toggleShuffle: () => void;
   toggleRepeat: () => void;
 };
-function Transport({
-  track,
-  start,
-  autoplay,
-  session,
-  position,
-  persist,
-  step,
-  toggleShuffle,
-  toggleRepeat,
-}: Props) {
-  const player = useAudioPlayer(source(track.id), { updateInterval: 300 });
-  const status = useAudioPlayerStatus(player);
-  const [drag, setDrag] = useState<number | null>(null);
-  const [problem, setProblem] = useState('');
-  const [ready, setReady] = useState(false);
-  const finished = useRef(false);
-  const initialized = useRef(false);
+function Transport({ generation, ...props }: Props & { generation: number }) {
+  const player = useAudioPlayer(null, {
+    updateInterval: 300,
+    keepAudioSessionActive: true,
+  });
+  const [loaded, setLoaded] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    try {
+      if (!props.autoplay) player.pause();
+      player.replace(source(props.track.id));
+      setLoaded(generation);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [player, generation, props.track.id]);
   useEffect(
     () => () => {
       try {
@@ -108,6 +116,37 @@ function Transport({
     },
     [player],
   );
+  if (failed) return <Text style={s.error}>別の曲を選んでください</Text>;
+  return loaded === generation ? <Controls {...props} player={player} /> : null;
+}
+
+function Controls({
+  player,
+  track,
+  start,
+  autoplay,
+  session,
+  position,
+  persist,
+  step,
+  toggleShuffle,
+  toggleRepeat,
+}: Props & { player: ReturnType<typeof useAudioPlayer> }) {
+  const status = useAudioPlayerStatus(player);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [problem, setProblem] = useState('');
+  const [ready, setReady] = useState(false);
+  const finished = useRef(false);
+  const initialized = useRef(false);
+  const alive = useRef(true);
+  const seeking = useRef(false);
+  const pending = useRef(start);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const lastSaved = useRef(0);
   const enable = () => {
     try {
@@ -130,13 +169,19 @@ function Transport({
       setProblem('再生できません。別の曲を選んでください');
     }
   };
+  const canStart =
+    status.isLoaded &&
+    !status.didJustFinish &&
+    status.playbackState !== 'ended' &&
+    (start === 0 || status.duration > 0);
   useEffect(() => {
-    if (ready || !status.isLoaded || initialized.current) return;
+    if (ready || !canStart || initialized.current) return;
     initialized.current = true;
     let active = true;
     async function init() {
       try {
-        if (start > 0 && start < player.duration) await player.seekTo(start);
+        if (start > 0 && start < status.duration) await player.seekTo(start);
+        else pending.current = 0;
       } catch {
         if (active) setProblem('前回の位置を復元できませんでした');
       }
@@ -149,9 +194,9 @@ function Transport({
       active = false;
       initialized.current = false;
     };
-  }, [status.isLoaded, player, ready]);
+  }, [canStart, player, ready]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || seeking.current) return;
     if (
       (status.didJustFinish || status.playbackState === 'ended') &&
       !finished.current
@@ -163,12 +208,27 @@ function Transport({
       return;
     }
     if (!status.isLoaded || finished.current) return;
+    // Ignore the pre-seek sample retained by useAudioPlayerStatus.
+    if (pending.current > 0 && status.currentTime === 0) return;
+    pending.current = 0;
+    if (
+      !status.playing &&
+      position.current === status.currentTime &&
+      !lastSaved.current
+    )
+      return;
     position.current = status.currentTime;
     if (!status.playing || Date.now() - lastSaved.current > 4000) {
       lastSaved.current = Date.now();
       persist();
     }
-  }, [ready, status.currentTime, status.playing, status.didJustFinish]);
+  }, [
+    ready,
+    status.currentTime,
+    status.playing,
+    status.didJustFinish,
+    status.playbackState,
+  ]);
   const error = status.error || status.playbackState === 'error';
   return (
     <View style={s.panel}>
@@ -201,12 +261,16 @@ function Transport({
         onValueChange={setDrag}
         onSlidingComplete={async (value) => {
           try {
+            seeking.current = true;
             await player.seekTo(value);
+            if (!alive.current) return;
+            pending.current = value;
             position.current = value;
             persist();
           } catch {
             setProblem('再生位置を変更できませんでした');
           } finally {
+            seeking.current = false;
             setDrag(null);
           }
         }}
@@ -263,8 +327,9 @@ export function Library() {
       setMessage('再生状態を保存できません。空き容量を確認してください');
     }
   };
+  const restored = useRef(data);
   useEffect(() => {
-    persist();
+    if (data !== restored.current) persist();
   }, [data]);
   useEffect(() => {
     setAudioModeAsync({
@@ -275,7 +340,12 @@ export function Library() {
       .catch(() => setMessage('バックグラウンド再生を設定できませんでした'))
       .finally(() => setMode(true));
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') persist();
+      if (
+        state !== 'active' &&
+        (latest.current !== restored.current ||
+          position.current !== restored.current.position)
+      )
+        persist();
     });
     return () => sub.remove();
   }, []);
@@ -292,26 +362,63 @@ export function Library() {
   const matches = data.tracks.filter(
     (t) =>
       (filter === 0 || data.favorites.includes(t.id)) &&
-      (t.title + ' ' + t.artist)
+      (t.artist === 'この端末' ? t.title : t.title + ' ' + t.artist)
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  function confirmRemoval(item: Track) {
+    Alert.alert(
+      'アプリ内のコピーを削除しますか？',
+      item.title + '\n' + item.id + '\n元のMP3は残ります。',
+      [
+        { text: 'キャンセル', style: 'cancel' },
+        {
+          text: '削除',
+          style: 'destructive',
+          onPress: () => {
+            const current = latest.current;
+            if (!current.tracks.includes(item)) return;
+            try {
+              removeCopy(item.id);
+            } catch {
+              setMessage('コピーを削除できませんでした');
+              return;
+            }
+            const keep = (id: string) => id !== item.id;
+            const order = current.order.filter(keep);
+            if (current.id === item.id) select(order[0] ?? '', false);
+            setData((d) => ({
+              ...d,
+              order,
+              tracks: d.tracks.filter((t) => keep(t.id)),
+              favorites: d.favorites.filter(keep),
+            }));
+          },
+        },
+      ],
+    );
+  }
   async function add() {
     if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      const { added, failed } = await importMusic();
+      const { added, failed, duplicates } = await importMusic();
       if (added.length) {
         setQuery('');
         setFilter(0);
-        setData((d) => ({
-          ...d,
-          id: d.id || added[0].id,
-          tracks: [...d.tracks, ...added],
-          order: [...d.order, ...added.map((t) => t.id)],
-        }));
+        setData((d) => {
+          const id = d.id || added[0].id;
+          const order = [...d.order, ...added.map((t) => t.id)];
+          return {
+            ...d,
+            id,
+            tracks: [...d.tracks, ...added],
+            order: d.random ? shuffled(order, id) : order,
+          };
+        });
       }
+      if (duplicates) setMessage(duplicates + ' 件は取込済みです');
       if (failed)
         setMessage(
           failed +
@@ -354,6 +461,7 @@ export function Library() {
             <Pressable
               key={name}
               accessibilityRole="button"
+              accessibilityState={{ selected: filter === i }}
               style={s.filter}
               onPress={() => setFilter(i)}
             >
@@ -392,7 +500,7 @@ export function Library() {
             </Pressable>
           )
         }
-        renderItem={({ item, index }) => (
+        renderItem={({ item }) => (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: item.id === data.id }}
@@ -403,7 +511,7 @@ export function Library() {
             ]}
             onPress={() => select(item.id)}
           >
-            <Cover index={index} />
+            <Cover index={data.tracks.indexOf(item)} />
             <View style={{ flex: 1, gap: 4 }}>
               <Text
                 style={[s.title, item.id === data.id && { color: g.violet }]}
@@ -431,12 +539,24 @@ export function Library() {
                 {data.favorites.includes(item.id) ? '♥' : '♡'}
               </Text>
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={item.title + 'を削除'}
+              disabled={busy}
+              style={s.button}
+              onPress={(event) => {
+                event.stopPropagation();
+                confirmRemoval(item);
+              }}
+            >
+              <Text style={s.error}>削除</Text>
+            </Pressable>
           </Pressable>
         )}
       />
       {mode && current && (
         <Transport
-          key={generation}
+          generation={generation}
           session={data}
           track={current}
           position={position}

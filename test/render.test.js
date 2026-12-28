@@ -63,11 +63,12 @@ test("再生時間は 分:秒 で表示される", () => {
 
 test("PC・スマホ幅に対応する設定がある", async () => {
   const indexHtml = await readFile(path.join(ROOT_DIR, "index.html"), "utf8");
-  const css = await readFile(path.join(ROOT_DIR, "src", "styles.css"), "utf8");
+  const css = await readFile(path.join(ROOT_DIR, "src", "player.css"), "utf8");
   // スマホで等倍表示するための viewport 指定。
+  assert.ok(indexHtml.includes("./src/player.css"));
   assert.match(indexHtml, /<meta name="viewport" content="width=device-width/);
   // PC レイアウトへの切り替え点。
-  assert.match(css, /@media \(min-width: 768px\)/);
+  assert.match(css, /@media \(min-width: 900px\)/);
 });
 
 test("開発サーバーが初期画面を配信し、許可外のファイルは返さない", async (t) => {

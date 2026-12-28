@@ -20,33 +20,105 @@ const initial: Session = {
   repeat: 'off',
   position: 0,
 };
-const stateFile = () => new File(Paths.document, 'playback.json');
+const local = (name: string) => new File(Paths.document, name);
+const owned = (id: string) => /^track-\d+(?:-\d+)*\.mp3$/.test(id);
+const main = 'playback.json';
+const stage = 'playback.tmp';
+const backup = 'playback.bak';
+let preserve = false;
+let blocked = false;
+let recoveringStage = false;
+
+function copies() {
+  return Paths.document
+    .list()
+    .filter((f): f is File => f instanceof File && owned(f.name) && f.size > 0);
+}
+
+function decode(raw: string, files: File[]): Session {
+  const d = JSON.parse(raw);
+  if (!Array.isArray(d?.tracks)) throw Error('tracks');
+  const remaining = new Set(files.map((f) => f.name));
+  const tracks: Track[] = [];
+  for (const t of d.tracks) {
+    if (
+      typeof t?.title === 'string' &&
+      typeof t.artist === 'string' &&
+      remaining.delete(t.id)
+    )
+      tracks.push({ id: t.id, title: t.title, artist: t.artist });
+  }
+  for (const id of remaining)
+    tracks.push({ id, title: id.slice(0, -4), artist: 'この端末' });
+  const ids = tracks.map((t) => t.id);
+  const valid = new Set(ids);
+  const known = (values: unknown): string[] =>
+    Array.isArray(values)
+      ? [...new Set(values.filter((v) => valid.has(v)))]
+      : [];
+  const order = [...new Set([...known(d.order), ...ids])];
+  const id = valid.has(d.id) ? d.id : (order[0] ?? '');
+  return {
+    favorites: known(d.favorites),
+    tracks,
+    id,
+    order,
+    random: d.random === true,
+    repeat: ['one', 'all'].includes(d.repeat) ? d.repeat : 'off',
+    position:
+      id && id === d.id && Number.isFinite(d.position) && d.position > 0
+        ? d.position
+        : 0,
+  };
+}
 
 export function restore(): Session {
+  recoveringStage = false;
+  blocked = false;
+  preserve = false;
   try {
-    const file = stateFile();
-    if (!file.exists) return initial;
-    const data: Session = JSON.parse(file.textSync());
-    const known = new Set(data.tracks.map((t) => t.id));
-    if (
-      known.has(data.id) &&
-      data.order.includes(data.id) &&
-      data.order.every((id) => known.has(id)) &&
-      data.tracks.every(
-        (t) =>
-          typeof t.title === 'string' &&
-          typeof t.artist === 'string' &&
-          /^track-[0-9-]+\.mp3$/.test(t.id),
-      )
-    )
-      return { ...data, favorites: data.favorites ?? [] };
+    const files = copies();
+    for (const name of [main, stage, backup]) {
+      const file = local(name);
+      if (!file.exists) continue;
+      try {
+        const raw = file.textSync();
+        const data = decode(raw, files);
+        recoveringStage = name === stage;
+        if (name === main) preserve = raw !== JSON.stringify(data);
+        return data;
+      } catch {
+        if (name === main) preserve = true;
+      }
+    }
+    return decode(JSON.stringify(initial), files);
   } catch {
-    /* A missing or unreadable snapshot should never prevent startup. */
+    blocked = true;
+    return initial;
   }
-  return initial;
 }
+
 export function save(data: Session) {
-  stateFile().write(JSON.stringify(data));
+  if (blocked) throw Error('Library unavailable');
+  const file = local(main);
+  if (file.exists && preserve) {
+    file.copySync(local('playback-original-' + Date.now() + '.json'));
+  }
+  const raw = JSON.stringify(data);
+  const tmp = local(stage);
+  // Never truncate the only readable snapshot after an interrupted move.
+  if (recoveringStage) tmp.copySync(local(backup), { overwrite: true });
+  tmp.write(raw);
+  if (tmp.textSync() !== raw) throw Error('Incomplete snapshot');
+  if (file.exists && !preserve && !recoveringStage)
+    file.copySync(local(backup), { overwrite: true });
+  tmp.moveSync(file, { overwrite: true });
+  preserve = recoveringStage = false;
+}
+
+export function removeCopy(id: string) {
+  if (!owned(id) || blocked) throw Error('Invalid copy');
+  local(id).delete();
 }
 export function source(id: string) {
   return { uri: new File(Paths.document, id).uri };
@@ -60,15 +132,31 @@ export async function importMusic() {
   });
   const added: Track[] = [];
   let failed = 0;
+  let duplicates = 0;
+  const existing = response.canceled ? [] : copies();
+  let serial = 0;
   if (!response.canceled) {
     for (const asset of response.assets) {
-      const id = 'track-' + Date.now() + '-' + added.length + '.mp3';
+      let id: string;
+      do {
+        id = 'track-' + Date.now() + '-' + serial++ + '.mp3';
+      } while (local(id).exists);
       const dest = new File(Paths.document, id);
       const tmp = new File(asset.uri);
       try {
         if (!/\.mp3$/i.test(asset.name)) throw Error('format');
+        const digest = tmp.md5;
+        if (!digest || !tmp.size) throw Error('unreadable');
+        if (
+          existing.some((file) => file.size === tmp.size && file.md5 === digest)
+        ) {
+          duplicates++;
+          continue;
+        }
         await tmp.copy(dest);
-        if (!dest.size) throw Error('empty');
+        if (dest.size !== tmp.size || dest.md5 !== digest)
+          throw Error('incomplete');
+        existing.push(dest);
         added.push({
           id,
           title: asset.name.replace(/\.mp3$/i, ''),
@@ -90,5 +178,5 @@ export async function importMusic() {
       }
     }
   }
-  return { added, failed };
+  return { added, failed, duplicates };
 }
