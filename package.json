@@ -1,6 +1,6 @@
 {
   "name": "spoootify",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Spoootify UI scaffold (PC / smartphone browser). No runtime dependencies.",
   "type": "module",

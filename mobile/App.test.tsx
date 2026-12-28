@@ -1,5 +1,7 @@
+import { Alert } from 'react-native';
 import {
   fireEvent,
+  act,
   render,
   screen,
   waitFor,
@@ -11,6 +13,8 @@ const mockPlay = jest.fn(),
   mockSave = jest.fn();
 const mockPlayer = {
   play: mockPlay,
+  replace: jest.fn(),
+  clearLockScreenControls: jest.fn(),
   pause: jest.fn(),
   duration: 39,
   seekTo: mockSeek,
@@ -84,7 +88,7 @@ test('追加後に端末の曲を選び、検索を解除できる', async () =>
 
 test('初回は空のライブラリに取り込み、再生ボタンで開始できる', async () => {
   const storage = jest.requireMock('./storage');
-  storage.restore.mockReturnValue({
+  storage.restore.mockReturnValueOnce({
     id: '',
     order: [],
     tracks: [],
@@ -103,4 +107,68 @@ test('初回は空のライブラリに取り込み、再生ボタンで開始�
   expect(mockPlay).not.toHaveBeenCalled();
   fireEvent.press(screen.getByLabelText('再生'));
   expect(mockPlay).toHaveBeenCalledTimes(1);
+});
+
+test('長さが判明してから復元し、古いゼロ秒の通知を保存しない', async () => {
+  mockStatus.duration = 0;
+  const view = render(<Library />);
+  await screen.findByText('準備中');
+  expect(mockSeek).not.toHaveBeenCalled();
+  mockStatus.duration = 39;
+  view.rerender(<Library />);
+  await screen.findByText('停止中');
+  expect(mockSeek).toHaveBeenCalledWith(5);
+  fireEvent.press(screen.getByLabelText('シャッフル'));
+  expect(mockSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ position: 5, random: true }),
+  );
+});
+test.each([false, true])('曲末の差し替え、1曲反復=%s', async (one) => {
+  const view = render(<Library />);
+  await screen.findByText('停止中');
+  if (one)
+    for (let i = 0; i < 2; i++)
+      fireEvent.press(screen.getByLabelText('リピート'));
+  mockStatus.didJustFinish = true;
+  mockPlayer.replace.mockImplementation(() => {
+    mockStatus.didJustFinish = false;
+  });
+  view.rerender(<Library />);
+  await waitFor(() => expect(mockPlay).toHaveBeenCalledTimes(1));
+  expect(mockPlayer.replace).toHaveBeenLastCalledWith(one ? 'a' : 'b');
+  expect(mockPlayer.clearLockScreenControls).not.toHaveBeenCalled();
+});
+test('確認するまで削除せず、確定後は対象だけ一覧から除く', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const storage = jest.requireMock('./storage');
+  storage.removeCopy = jest.fn();
+  render(<Library />);
+  await screen.findByText('停止中');
+  fireEvent.press(screen.getByLabelText('Bloomを削除'), {
+    stopPropagation: jest.fn(),
+  });
+  expect(storage.removeCopy).not.toHaveBeenCalled();
+  act(() => {
+    alert.mock.calls[0][2]![1].onPress!();
+  });
+  expect(storage.removeCopy).toHaveBeenCalledWith('b');
+  expect(screen.getByText('1 曲')).toBeTruthy();
+  alert.mockRestore();
+});
+test('復元待ちに曲を替えても古いシークで新しい位置を上書きしない', async () => {
+  let resolve!: () => void;
+  mockSeek.mockImplementationOnce(
+    () =>
+      new Promise<void>((done) => {
+        resolve = done;
+      }),
+  );
+  render(<Library />);
+  await waitFor(() => expect(mockSeek).toHaveBeenCalledWith(5));
+  fireEvent.press(screen.getByText('Bloom'));
+  await waitFor(() => expect(mockPlay).toHaveBeenCalledTimes(1));
+  await act(async () => resolve());
+  expect(mockSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: 'b', position: 0 }),
+  );
 });

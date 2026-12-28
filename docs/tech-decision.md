@@ -4,7 +4,7 @@
 
 PC は既存の Web 版を維持し、Android と iOS は `mobile/` に Expo SDK 57、React Native、TypeScript で実装する。スマホの画面と操作を両 OS で共有し、今後のバックグラウンド再生やロック画面の操作を端末上で検証できる構成にする。Web 版の利用者はモバイル用の依存パッケージをインストールする必要がない。
 
-両方の画面で `src/sample-data.js` を参照する。Web の描画は Node.js、モバイルの描画と操作は Jest と React Native Testing Library で検証する。OS 固有の挙動は各端末で確認する。
+現在は Web 版の `src/main.js` とスマホ版の `mobile/App.tsx` が `src/queue.js` を共有する。`render.js` と `sample-data.js` は旧雛形のテスト用。Web の描画は Node.js、モバイルの描画と操作は Jest と React Native Testing Library で検証する。OS 固有の挙動は各端末で確認する。
 
 ## 以下は 2026-12-14 時点の Web 版の検討記録
 
