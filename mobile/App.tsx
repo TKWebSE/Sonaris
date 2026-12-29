@@ -102,6 +102,14 @@ function Transport({ generation, ...props }: Props & { generation: number }) {
     registered.current = null;
     player.clearLockScreenControls();
   };
+  const stopAndClear = () => {
+    try {
+      player.pause();
+    } catch {}
+    try {
+      clearRegistration();
+    } catch {}
+  };
   const showTrack = () => {
     const { id, title, artist } = props.track;
     if (registered.current === id) return;
@@ -130,23 +138,14 @@ function Transport({ generation, ...props }: Props & { generation: number }) {
       setLoaded(generation);
       setFailed(false);
     } catch {
+      stopAndClear();
       setFailed(true);
     }
   }, [player, generation, props.track.id]);
-  useEffect(
-    () => () => {
-      try {
-        player.pause();
-      } catch {}
-      try {
-        clearRegistration();
-      } catch {}
-    },
-    [player],
-  );
+  useEffect(() => stopAndClear, [player]);
   if (failed) return <Text style={s.error}>別の曲を選んでください</Text>;
   return loaded === generation ? (
-    <Controls {...props} player={player} showTrack={showTrack} />
+    <Controls {...props} player={player} showTrack={showTrack} stopAndClear={stopAndClear} />
   ) : null;
 }
 
@@ -154,6 +153,7 @@ const RESTORE_WAIT_MS = 4000;
 
 function Controls({
   showTrack,
+  stopAndClear,
   player,
   track,
   start,
@@ -167,6 +167,7 @@ function Controls({
 }: Props & {
   player: ReturnType<typeof useAudioPlayer>;
   showTrack: () => void;
+  stopAndClear: () => void;
 }) {
   const status = useAudioPlayerStatus(player);
   const [drag, setDrag] = useState<number | null>(null);
@@ -184,6 +185,14 @@ function Controls({
     };
   }, []);
   const lastSaved = useRef(0);
+  const error = !!status.error || status.playbackState === 'error';
+  const requested = useRef(false);
+  useEffect(() => {
+    if (error) {
+      requested.current = false;
+      stopAndClear();
+    }
+  }, [error]);
   const played = useRef(false);
   const [expired, setExpired] = useState(false);
   const durationKnown = Number.isFinite(status.duration) && status.duration > 0;
@@ -201,7 +210,9 @@ function Controls({
     finished.current = false;
     try {
       player.play();
+      requested.current = true;
     } catch {
+      stopAndClear();
       setProblem('再生できません。別の曲を選んでください');
       return;
     }
@@ -211,7 +222,7 @@ function Controls({
       setProblem('ロック画面での操作を有効にできませんでした');
     }
   };
-  const canStart = status.isLoaded && !ended && !waiting;
+  const canStart = !error && status.isLoaded && !ended && !waiting;
   useEffect(() => {
     if (ready || !canStart || initialized.current) return;
     initialized.current = true;
@@ -232,11 +243,20 @@ function Controls({
     void init();
   }, [canStart, player, ready]);
   useEffect(() => {
-    if (!ready || seeking.current) return;
+    if (error || !ready || seeking.current) return;
     if (ended) {
       // replace can deliver the preceding track's final notification.
-      if (!played.current || finished.current || player.currentStatus.playing)
-        return;
+      if (finished.current) return;
+      const live = player.currentStatus;
+      if (live.playing) return;
+      // A short clip can finish before the first 300 ms playing sample.
+      // Check the native playhead too, so a stale finish at startup is ignored.
+      const shortFinish =
+        requested.current &&
+        live.duration > 0 &&
+        live.duration <= 0.3 &&
+        live.currentTime >= live.duration * 0.9;
+      if (!played.current && !shortFinish) return;
       finished.current = true;
       position.current = 0;
       persist();
@@ -263,13 +283,14 @@ function Controls({
     }
   }, [
     ready,
+    error,
     status.currentTime,
     status.isLoaded,
     status.playing,
     status.didJustFinish,
     status.playbackState,
   ]);
-  const error = status.error || status.playbackState === 'error';
+
   return (
     <View style={s.panel}>
       <Text style={s.tag}>
@@ -333,7 +354,7 @@ function Controls({
           label={status.playing ? 'Ⅱ' : '▶'}
           action={() => {
             if (status.playing) player.pause();
-            else if (ready) play();
+            else if (ready && !error) play();
             else setProblem('曲を読み込んでいます');
           }}
         />
