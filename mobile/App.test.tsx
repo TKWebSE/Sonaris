@@ -13,6 +13,8 @@ const mockPlay = jest.fn(),
   mockSave = jest.fn();
 const mockPlayer = {
   play: mockPlay,
+  updateLockScreenMetadata: jest.fn(),
+  currentStatus: { playing: false },
   replace: jest.fn(),
   clearLockScreenControls: jest.fn(),
   pause: jest.fn(),
@@ -54,7 +56,19 @@ jest.mock('./storage', () => ({
   source: (s: string) => s,
 }));
 jest.setTimeout(20000);
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  Object.assign(mockStatus, {
+    playing: false, isLoaded: true, currentTime: 0, duration: 39, didJustFinish: false,
+  });
+  mockPlayer.currentStatus.playing = false;
+  mockPlayer.replace.mockImplementation(() => {
+    mockStatus.didJustFinish = false;
+    mockStatus.playing = false;
+    mockStatus.currentTime = 0;
+  });
+});
+afterEach(() => jest.useRealTimers());
 test('復帰時は自動再生せず、選曲で再生とロック画面を更新する', async () => {
   render(<Library />);
   await waitFor(() => expect(mockSeek).toHaveBeenCalledWith(5));
@@ -129,12 +143,15 @@ test.each([false, true])('曲末の差し替え、1曲反復=%s', async (one) =>
   if (one)
     for (let i = 0; i < 2; i++)
       fireEvent.press(screen.getByLabelText('リピート'));
-  mockStatus.didJustFinish = true;
-  mockPlayer.replace.mockImplementation(() => {
-    mockStatus.didJustFinish = false;
-  });
+  fireEvent.press(screen.getByLabelText('再生'));
+  mockStatus.playing = true;
   view.rerender(<Library />);
-  await waitFor(() => expect(mockPlay).toHaveBeenCalledTimes(1));
+  mockStatus.playing = false;
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  await waitFor(() => expect(mockPlay).toHaveBeenCalledTimes(2));
+  expect(mockLock).toHaveBeenCalledTimes(1);
+  expect(mockPlayer.updateLockScreenMetadata).toHaveBeenCalledTimes(one ? 0 : 1);
   expect(mockPlayer.replace).toHaveBeenLastCalledWith(one ? 'a' : 'b');
   expect(mockPlayer.clearLockScreenControls).not.toHaveBeenCalled();
 });
@@ -171,4 +188,97 @@ test('復元待ちに曲を替えても古いシークで新しい位置を上�
   expect(mockSave).toHaveBeenLastCalledWith(
     expect.objectContaining({ id: 'b', position: 0 }),
   );
+});
+
+test('曲変更は情報だけ更新し、最終曲停止とアンマウントで解除する', async () => {
+  const view = render(<Library />);
+  await screen.findByText('停止中');
+  fireEvent.press(screen.getByLabelText('再生'));
+  fireEvent.press(screen.getByLabelText('次の曲'));
+  expect(mockLock).toHaveBeenCalledTimes(1);
+  expect(mockPlayer.updateLockScreenMetadata).toHaveBeenCalledWith({
+    title: 'Bloom', artist: 'Keys',
+  });
+  mockStatus.playing = true;
+  view.rerender(<Library />);
+  mockStatus.playing = false;
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  expect(mockPlayer.clearLockScreenControls).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByLabelText('再生'));
+  expect(mockLock).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect(mockPlayer.clearLockScreenControls).toHaveBeenCalledTimes(2);
+});
+
+test('4秒後に復元を断念し、再生が進むまで保存位置を保つ', async () => {
+  jest.useFakeTimers();
+  mockStatus.duration = 0;
+  const view = render(<Library />);
+  await screen.findByText('準備中');
+  act(() => jest.advanceTimersByTime(4000));
+  expect(screen.getByText('停止中')).toBeTruthy();
+  expect(mockPlay).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByLabelText('再生'));
+  expect(mockPlay).toHaveBeenCalledTimes(1);
+  mockStatus.duration = 39;
+  mockStatus.playing = true;
+  view.rerender(<Library />);
+  expect(mockSeek).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByLabelText('シャッフル'));
+  expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({ position: 5 }));
+  mockStatus.currentTime = 1;
+  view.rerender(<Library />);
+  expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({ position: 1 }));
+});
+
+test('期限前に始まったシークを期限後に重複実行しない', async () => {
+  jest.useFakeTimers();
+  let finish!: () => void;
+  mockSeek.mockImplementationOnce(() => new Promise<void>(done => { finish = done; }));
+  mockStatus.duration = 0;
+  const view = render(<Library />);
+  await screen.findByText('準備中');
+  act(() => jest.advanceTimersByTime(3800));
+  mockStatus.duration = 39;
+  view.rerender(<Library />);
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  mockStatus.didJustFinish = false;
+  view.rerender(<Library />);
+  act(() => jest.advanceTimersByTime(500));
+  expect(screen.getByText('準備中')).toBeTruthy();
+  await act(async () => finish());
+  expect(mockSeek).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('停止中')).toBeTruthy();
+  expect(mockSave).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('待機中の解除後に期限を無視する unmount=%s', async unmount => {
+  jest.useFakeTimers();
+  mockStatus.duration = 0;
+  const view = render(<Library />);
+  await screen.findByText('準備中');
+  if (unmount) view.unmount();
+  else fireEvent.press(screen.getByLabelText('次の曲'));
+  act(() => jest.advanceTimersByTime(5000));
+  expect(mockSeek).not.toHaveBeenCalled();
+  expect(mockPlay).toHaveBeenCalledTimes(unmount ? 0 : 1);
+  if (!unmount) expect(screen.getByTestId('selection')).toHaveTextContent('Bloom');
+});
+
+test('前曲の終端通知で新しい曲を飛ばさない', async () => {
+  const view = render(<Library />);
+  await screen.findByText('停止中');
+  fireEvent.press(screen.getByLabelText('次の曲'));
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  mockStatus.didJustFinish = false;
+  mockStatus.playing = true;
+  view.rerender(<Library />);
+  mockPlayer.currentStatus.playing = true;
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  expect(mockPlayer.replace).toHaveBeenCalledTimes(2);
+  expect(mockPlayer.clearLockScreenControls).not.toHaveBeenCalled();
 });

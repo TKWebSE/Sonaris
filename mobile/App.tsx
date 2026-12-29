@@ -95,11 +95,37 @@ function Transport({ generation, ...props }: Props & { generation: number }) {
     updateInterval: 300,
     keepAudioSessionActive: true,
   });
+  // Registration belongs to the player, across Controls remounts.
+  const registered = useRef<string | null>(null);
+  const clearRegistration = () => {
+    if (registered.current === null) return;
+    registered.current = null;
+    player.clearLockScreenControls();
+  };
+  const showTrack = () => {
+    const { id, title, artist } = props.track;
+    if (registered.current === id) return;
+    if (registered.current === null) {
+      player.setActiveForLockScreen(
+        true,
+        { title, artist },
+        { showSeekBackward: true, showSeekForward: true },
+      );
+    } else {
+      player.updateLockScreenMetadata({ title, artist });
+    }
+    registered.current = id;
+  };
   const [loaded, setLoaded] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     try {
-      if (!props.autoplay) player.pause();
+      if (!props.autoplay) {
+        player.pause();
+        try {
+          clearRegistration();
+        } catch {}
+      }
       player.replace(source(props.track.id));
       setLoaded(generation);
       setFailed(false);
@@ -111,16 +137,23 @@ function Transport({ generation, ...props }: Props & { generation: number }) {
     () => () => {
       try {
         player.pause();
-        player.clearLockScreenControls();
+      } catch {}
+      try {
+        clearRegistration();
       } catch {}
     },
     [player],
   );
   if (failed) return <Text style={s.error}>別の曲を選んでください</Text>;
-  return loaded === generation ? <Controls {...props} player={player} /> : null;
+  return loaded === generation ? (
+    <Controls {...props} player={player} showTrack={showTrack} />
+  ) : null;
 }
 
+const RESTORE_WAIT_MS = 4000;
+
 function Controls({
+  showTrack,
   player,
   track,
   start,
@@ -131,7 +164,10 @@ function Controls({
   step,
   toggleShuffle,
   toggleRepeat,
-}: Props & { player: ReturnType<typeof useAudioPlayer> }) {
+}: Props & {
+  player: ReturnType<typeof useAudioPlayer>;
+  showTrack: () => void;
+}) {
   const status = useAudioPlayerStatus(player);
   const [drag, setDrag] = useState<number | null>(null);
   const [problem, setProblem] = useState('');
@@ -148,59 +184,59 @@ function Controls({
     };
   }, []);
   const lastSaved = useRef(0);
-  const enable = () => {
-    try {
-      player.setActiveForLockScreen(
-        true,
-        { title: track.title, artist: track.artist },
-        { showSeekBackward: true, showSeekForward: true },
-      );
-    } catch {
-      setProblem('ロック画面での操作を有効にできませんでした');
-    }
-  };
+  const played = useRef(false);
+  const [expired, setExpired] = useState(false);
+  const durationKnown = Number.isFinite(status.duration) && status.duration > 0;
+  const ended = status.didJustFinish || status.playbackState === 'ended';
+  const waiting = start > 0 && !ready && !expired && !durationKnown;
+  useEffect(() => {
+    if (start <= 0 || ready) return;
+    const timer = setTimeout(() => {
+      if (!initialized.current) setExpired(true);
+    }, RESTORE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [start, ready]);
   const play = () => {
     setProblem('');
     finished.current = false;
     try {
       player.play();
-      enable();
     } catch {
       setProblem('再生できません。別の曲を選んでください');
+      return;
+    }
+    try {
+      showTrack();
+    } catch {
+      setProblem('ロック画面での操作を有効にできませんでした');
     }
   };
-  const canStart =
-    status.isLoaded &&
-    !status.didJustFinish &&
-    status.playbackState !== 'ended' &&
-    (start === 0 || status.duration > 0);
+  const canStart = status.isLoaded && !ended && !waiting;
   useEffect(() => {
     if (ready || !canStart || initialized.current) return;
     initialized.current = true;
-    let active = true;
+    // Buffering or an old ended event must not schedule a second seek.
     async function init() {
       try {
-        if (start > 0 && start < status.duration) await player.seekTo(start);
-        else pending.current = 0;
+        if (start > 0) {
+          if (!expired && start < status.duration) await player.seekTo(start);
+          else setProblem('前回の位置を復元できないため、先頭から再生します');
+        }
       } catch {
-        if (active) setProblem('前回の位置を復元できませんでした');
+        if (alive.current) setProblem('前回の位置を復元できませんでした');
       }
-      if (!active) return;
+      if (!alive.current) return;
       setReady(true);
-      if (autoplay && !ready) play();
+      if (autoplay) play();
     }
     void init();
-    return () => {
-      active = false;
-      initialized.current = false;
-    };
   }, [canStart, player, ready]);
   useEffect(() => {
     if (!ready || seeking.current) return;
-    if (
-      (status.didJustFinish || status.playbackState === 'ended') &&
-      !finished.current
-    ) {
+    if (ended) {
+      // replace can deliver the preceding track's final notification.
+      if (!played.current || finished.current || player.currentStatus.playing)
+        return;
       finished.current = true;
       position.current = 0;
       persist();
@@ -208,8 +244,11 @@ function Controls({
       return;
     }
     if (!status.isLoaded || finished.current) return;
+    if (status.playing) played.current = true;
+    if (!Number.isFinite(status.currentTime) || status.currentTime < 0) return;
     // Ignore the pre-seek sample retained by useAudioPlayerStatus.
-    if (pending.current > 0 && status.currentTime === 0) return;
+    if (pending.current > 0 && (!played.current || status.currentTime === 0))
+      return;
     pending.current = 0;
     if (
       !status.playing &&
@@ -225,6 +264,7 @@ function Controls({
   }, [
     ready,
     status.currentTime,
+    status.isLoaded,
     status.playing,
     status.didJustFinish,
     status.playbackState,
