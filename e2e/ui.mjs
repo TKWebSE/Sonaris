@@ -119,7 +119,19 @@ await check('検索とお気に入り', async () => {
   await page.click('#filterAll');
   await page.fill('#search', '練習');
   assert.deepEqual(await titles(page), ['朝の練習']);
-  await page.fill('#search', '');
+  assert.equal(await text(page, 'searchSummary'), '検索中「練習」 · 1曲');
+  await page.screenshot({ path: 'test-output/search-pc.jpg', quality: 90, scale: 'css' });
+  await page.click('#filterLiked');
+  assert.match(await text(page, 'list'), /該当する曲がありません/);
+  await page.press('#clearSearch', 'Enter');
+  assert.deepEqual(await titles(page), ['Night Drive（自作）']);
+  assert.ok(await page.locator('#search').evaluate(node => node === document.activeElement));
+  await page.fill('#search', '該当なし');
+  await page.click('#filterAll');
+  assert.equal(await text(page, 'searchSummary'), '検索中「該当なし」 · 0曲');
+  await page.press('#search', 'Escape');
+  assert.equal((await titles(page)).length, 3);
+  assert.equal(await text(page, 'title'), '朝の練習');
 });
 
 async function register(name, file) {
@@ -279,6 +291,12 @@ for (const [name, width, height] of [
     page = await open(context, pathToFileURL(portable).href);
     await page.setInputFiles('#picker', songs);
     await status(page, '再生中');
+    await page.fill('#search', '夕暮れ');
+    await noOverflow(page, '検索');
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/search-phone.jpg', quality: 90, scale: 'css' });
+    await page.click('#list .empty button');
+    assert.equal((await titles(page)).length, 3);
     await noOverflow(page, 'ライブラリ');
     await page.screenshot({ path: `test-output/${name}-library.png` });
     await page.click('#mini');

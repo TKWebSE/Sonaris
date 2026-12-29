@@ -7,6 +7,7 @@ const FILES = [
   './manifest.webmanifest',
   './icon.svg',
   './src/player.css',
+  // 検索欄を一覧へ移動した版もオフライン用に更新
   './src/main.js',
   './src/library.js',
   './src/queue.js',
