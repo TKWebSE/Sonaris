@@ -69,6 +69,11 @@ app.innerHTML = `
         <span id="usage"></span><meter id="meter" min="0" max="1" value="0" aria-hidden="true"></meter>
       </button>
     </div>
+    <div class="dropHint">ここにMP3をドロップ</div>
+    <div id="importProgress" hidden>
+      <span id="progressText" role="status"></span>
+      <button type="button" id="cancelImport">キャンセル</button>
+    </div>
     <p id="notice" class="notice" role="status"></p>
     <ul id="list"></ul>
   </section>
@@ -280,12 +285,84 @@ const rowOf = (id) => all('.track').find((row) => row.dataset.id === id);
 
 // ---- 取り込みと削除 ----
 
+let importing = false;
+let cancelled = false;
+const zone = app.querySelector('.library');
+const fileDrag = (event) => event.dataTransfer?.types.includes('Files');
+
+// Guard against browser navigation even while IndexedDB is opening.
+window.addEventListener('dragover', (event) => {
+  if (!fileDrag(event)) return;
+  event.preventDefault();
+  zone.classList.toggle('dragging', zone.contains(event.target) && !importing);
+  event.dataTransfer.dropEffect = 'copy';
+});
+window.addEventListener('dragleave', (event) => {
+  if (!event.relatedTarget || !zone.contains(event.relatedTarget))
+    zone.classList.remove('dragging');
+});
+window.addEventListener('drop', (event) => {
+  zone.classList.remove('dragging');
+  if (!fileDrag(event)) return;
+  event.preventDefault();
+  if (!app.dataset.ready) return notify('準備が終わってからドロップしてください。');
+  if (!zone.contains(event.target)) return notify('ライブラリにドロップしてください。');
+  const files = [...event.dataTransfer.files];
+  if (!files.length) return notify('MP3ファイルを選んでください。');
+  void addFiles(files);
+});
+
+// Probe local metadata without disturbing playback or decoding an entire track.
+function readable(blob) {
+  return new Promise((resolve) => {
+    const probe = new Audio();
+    const url = URL.createObjectURL(blob);
+    const timer = setTimeout(() => finish(false), 10000);
+    function finish(ok) {
+      clearTimeout(timer);
+      probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute('src');
+      probe.load();
+      URL.revokeObjectURL(url);
+      resolve(ok);
+    }
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => finish(true);
+    probe.onerror = () => finish(false);
+    probe.src = url;
+  });
+}
+
 async function addFiles(files) {
+  if (importing) return notify('取り込み中です。終了後に追加してください。');
+  importing = true;
+  cancelled = false;
+  el('importProgress').hidden = false;
+  el('cancelImport').disabled = false;
+  el('cancelImport').onclick = () => {
+    cancelled = true;
+    el('cancelImport').disabled = true;
+    el('progressText').textContent = 'キャンセル中…';
+  };
+  for (const button of all('[data-add]')) button.disabled = true;
+  try {
+    await importBatch(files);
+  } finally {
+    importing = false;
+    el('importProgress').hidden = true;
+    for (const button of all('[data-add]')) button.disabled = false;
+  }
+}
+
+async function importBatch(files) {
   const added = [];
-  const skipped = { same: 0, bad: 0, full: 0, failed: 0 };
+  const skipped = { same: 0, bad: 0, full: 0, failed: 0, broken: 0, save: 0 };
   notify('追加しています…');
-  for (const file of files) {
-    if (!/\.mp3$/i.test(file.name) || !file.size) {
+  for (const [index, file] of files.entries()) {
+    if (cancelled) break;
+    el('progressText').textContent = (index + 1) + ' / ' + files.length + ' 件目';
+    let saving = false;
+    if (!/\.mp3$/i.test(file.name)) {
       skipped.bad++;
       continue;
     }
@@ -300,6 +377,13 @@ async function addFiles(files) {
         skipped.same++;
         continue;
       }
+      if (cancelled) break;
+      const blob = new Blob([buffer], { type: 'audio/mpeg' });
+      if (!buffer.byteLength || !(await readable(blob))) {
+        skipped.broken++;
+        continue;
+      }
+      if (cancelled) break;
       const track = {
         id,
         title: file.name.slice(0, -4),
@@ -307,13 +391,15 @@ async function addFiles(files) {
         added: Date.now() + added.length / 1000,
         liked: false,
       };
-      await library.add(track, new Blob([buffer], { type: 'audio/mpeg' }));
+      saving = true;
+      await library.add(track, blob);
       tracks.push(track);
       order.push(id);
       added.push(id);
     } catch (error) {
       if (error?.name === 'ConstraintError') skipped.same++;
       else if (error?.name === 'QuotaExceededError') skipped.full++;
+      else if (saving) skipped.save++;
       else skipped.failed++;
     }
   }
@@ -321,6 +407,9 @@ async function addFiles(files) {
     navigator.storage?.persist?.().catch(() => {});
   notify(
     [
+      cancelled && 'キャンセルしました。保存済みの曲は残ります。',
+      skipped.broken && `${skipped.broken}曲は破損または非対応のため再生できません。`,
+      skipped.save && `${skipped.save}曲を保存できませんでした。`,
       added.length && `${added.length}曲を追加しました。`,
       skipped.same && `${skipped.same}曲は追加済みです。`,
       skipped.bad && `${skipped.bad}件はMP3ではありません。`,
@@ -335,7 +424,7 @@ async function addFiles(files) {
     el('search').value = '';
     settings.liked = false;
     if (settings.random) makeOrder(audio.paused ? added[0] : currentId);
-    if (audio.paused) return choose(added[0]);
+    if (audio.paused && !cancelled) return choose(added[0]);
   }
   drawList();
   prepareNext();

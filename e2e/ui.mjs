@@ -256,6 +256,42 @@ await desktop.close();
 
 const portable = path.join(mkdtempSync(path.join(tmpdir(), 'spoootify-')), 'Spoootify.html');
 execFileSync(process.execPath, ['scripts/portable.js', portable]);
+await check('PCのドロップ領域・キャンセル・破損・別名重複', async () => {
+  const context = await browser.newContext();
+  const target = await open(context, pathToFileURL(portable).href);
+  const files = await target.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    for (const [index, name] of ['A.mp3', 'B.MP3', '別名.mp3', '破損.mp3', 'memo.txt'].entries()) {
+      const body = index < 3 ? Uint8Array.from(atob(bytes[index % 2]), c => c.charCodeAt(0)) : 'x';
+      data.items.add(new File([body], name));
+    }
+    return data;
+  }, [song('A', 3, 1), song('B', 3, 2)].map(f => f.buffer.toString('base64')));
+  const result = await target.evaluate(dataTransfer => {
+    const zone = document.querySelector('.library');
+    const send = (element, type) => element.dispatchEvent(
+      new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }),
+    );
+    const outside = send(document.body, 'drop');
+    send(zone, 'dragover');
+    const highlighted = zone.classList.contains('dragging');
+    const inside = send(zone, 'drop');
+    const progress = document.querySelector('#progressText').textContent;
+    document.querySelector('#cancelImport').click();
+    return { outside, highlighted, inside, progress };
+  }, files);
+  assert.deepEqual(result, { outside: false, highlighted: true, inside: false, progress: '1 / 5 件目' });
+  await target.waitForSelector('#importProgress', { state: 'hidden' });
+  assert.match(await text(target, 'notice'), /キャンセル/);
+  assert.deepEqual(await titles(target), []);
+  await target.dispatchEvent('.library', 'drop', { dataTransfer: files });
+  await target.waitForSelector('#importProgress', { state: 'hidden' });
+  assert.deepEqual(await titles(target), ['A', 'B']);
+  const summary = await text(target, 'notice');
+  for (const pattern of [/1曲は追加済み/, /1件はMP3では/, /1曲は破損/]) assert.match(summary, pattern);
+  await context.close();
+});
+
 await check('1ファイル版もそのまま開ける', async () => {
   const context = await browser.newContext();
   page = await open(context, pathToFileURL(portable).href);
