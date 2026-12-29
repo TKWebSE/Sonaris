@@ -33,9 +33,22 @@ expo-audio 57.0.5 の単曲プレイヤーでは、初回再生時にロック�
 
 曲一覧のすぐ上で曲名を検索できます。「すべて」と「お気に入り」を切り替えても検索語は残ります。×、Escape キー、または検索結果が0曲のときの「検索を解除」で検索語だけを消せます。
 
-![PCブラウザで曲一覧の上に検索語と一致した曲数を表示](docs/images/search-pc.jpg)
+### Emerald Nocturne
 
-<img src="docs/images/search-phone.jpg" width="390" alt="スマホブラウザで検索結果が0曲のときの検索解除ボタン">
+背景の光は「背景を止める」で静止し、選択はこのブラウザに保存されます。端末の「動きを減らす」設定が有効な場合と、別のタブを開いている間は背景を止めます。再生位置や音量の操作はすぐに音声に反映されます。
+
+![深緑のPCブラウザ版で検索語と1曲の結果、歌詞パネル、再生バーを表示](docs/images/emerald-pc.jpg)
+
+<img src="docs/images/emerald-phone.jpg" width="390" alt="スマホブラウザの静止背景と0曲の案内、検索解除、再生バー">
+
+<details>
+<summary>変更前の同じ検索画面と比較する</summary>
+
+![変更前のPCブラウザで検索結果が1曲の画面](docs/images/search-pc.jpg)
+
+<img src="docs/images/search-phone.jpg" width="390" alt="変更前のスマホブラウザで検索結果が0曲の画面">
+
+</details>
 
 リポジトリ直下で `npm start` を実行して http://127.0.0.1:5173 を開きます。外部のライブラリや通信は使いません。
 

@@ -55,6 +55,7 @@ app.dataset.view = 'library';
 app.innerHTML = `
 <header class="top">
   <h1 class="logo">Spoootify</h1>
+  <button type="button" id="ambient" aria-label="背景の動き" aria-pressed="false"></button>
   ${addButton()}
 </header>
 <main>
@@ -158,6 +159,7 @@ let handsOff = 0;
 let settings = {
   id: null,
   time: 0,
+  ambient: true,
   random: false,
   repeat: 'off',
   liked: false,
@@ -756,7 +758,29 @@ function clearSearch() {
   el('search').focus();
 }
 
+// Motion only changes a decorative CSS layer. Audio and time stay native.
+function connectAmbient() {
+  const control = el('ambient');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function sync() {
+    const enabled = settings.ambient && !reduced.matches;
+    document.body.classList.toggle('drifting', enabled && !document.hidden);
+    control.disabled = reduced.matches;
+    control.textContent = reduced.matches ? '背景は静止中' : enabled ? '背景を止める' : '背景を動かす';
+    control.setAttribute('aria-pressed', String(enabled));
+  }
+  control.onclick = () => {
+    settings.ambient = !settings.ambient;
+    sync();
+    saveSettings();
+  };
+  document.addEventListener('visibilitychange', sync);
+  reduced.addEventListener('change', sync);
+  sync();
+}
+
 function connect() {
+  connectAmbient();
   el('clearSearch').onclick = clearSearch;
   el('search').onkeydown = (event) => {
     if (event.key === 'Escape' && !event.isComposing) {

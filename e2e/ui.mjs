@@ -77,6 +77,26 @@ await check('空の状態と取り込み', async () => {
   assert.match(await text(page, 'usage'), /^3曲・1\.4 MB \/ 10 GB$/);
 });
 
+await check('背景を止めても音声要素と再生を維持する', async () => {
+  const player = await page.locator('audio').elementHandle();
+  const state = () => page.evaluate(() =>
+    getComputedStyle(document.body, '::after').animationPlayState);
+  assert.equal(await state(), 'running');
+  await page.press('#ambient', 'Enter');
+  assert.equal(await state(), 'paused');
+  await page.click('#ambient');
+  assert.equal(await state(), 'running');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#ambient:disabled');
+  assert.equal(await page.isDisabled('#ambient'), true);
+  assert.equal(await page.evaluate(() =>
+    getComputedStyle(document.body, '::after').animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForSelector('#ambient:enabled');
+  assert.ok(await player.evaluate(node => node === document.querySelector('audio') && !node.paused));
+  await page.click('#ambient');
+});
+
 await check('名前が違っても同じ中身は重ねて保存しない', async () => {
   await page.setInputFiles('#picker', [{ ...songs[0], name: '別名.mp3' }]);
   await page.waitForFunction(() => /追加済み/.test(document.getElementById('notice').textContent));
@@ -209,6 +229,7 @@ await check('再起動しても曲・お気に入り・位置・譜面が残り�
   await page.close();
   page = await open(desktop);
   await page.waitForFunction(() => document.getElementById('elapsed').textContent === '0:21');
+  assert.equal(await page.getAttribute('#ambient', 'aria-pressed'), 'false');
   assert.equal(await text(page, 'title'), '朝の練習');
   assert.equal(await page.evaluate(() => document.querySelector('audio').paused), true);
   assert.equal(await page.innerText('#sheet [aria-current]'), '音をならして 朝がくる');
@@ -291,6 +312,7 @@ for (const [name, width, height] of [
     page = await open(context, pathToFileURL(portable).href);
     await page.setInputFiles('#picker', songs);
     await status(page, '再生中');
+    assert.equal(await page.isDisabled('#ambient'), true);
     await page.fill('#search', '夕暮れ');
     await noOverflow(page, '検索');
     if (name === 'phone')
