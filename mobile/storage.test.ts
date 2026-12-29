@@ -2,8 +2,10 @@ import { restore, save, importMusic, removeCopy } from './storage';
 
 const mockDisk = new Map<string, string>();
 let mockFail = false;
+const mockUnreadable = new Set<string>();
 jest.mock('expo-file-system/legacy', () => ({
   getInfoAsync: async (uri: string, options: { md5: boolean }) => {
+    if (mockUnreadable.has(uri)) throw Error('read failed');
     const data = mockDisk.get(uri);
     return { exists: !!data, size: data?.length, md5: options.md5 && data };
   },
@@ -69,6 +71,7 @@ const a = 'track-1-0.mp3';
 const b = 'track-1-1.mp3';
 const main = 'playback.json';
 beforeEach(() => {
+  mockUnreadable.clear();
   mockDisk.clear();
   mockDisk.set(a, 'a');
   mockFail = false;
@@ -129,4 +132,32 @@ test('同じ長さでも内容が違うコピーは取り込まない', async ()
   mockFail = true;
   expect(await importMusic()).toMatchObject({ added: [], failed: 3 });
   expect([...mockDisk.keys()]).toEqual([a, 'original']);
+});
+
+test('既存の読取失敗後も別の既存曲と同じ取り込み内の重複を判定する', async () => {
+  mockDisk.set(a, 'old');
+  mockUnreadable.add(a);
+  mockDisk.set(b, 'dup');
+  mockDisk.set('original', 'dup');
+  mockDisk.set('alias', 'new');
+  mockDisk.set('missing', 'new');
+  const result = await importMusic();
+  expect(result).toMatchObject({
+    added: [{ title: 'alias' }], duplicates: 2, failed: 0, unreadable: 1,
+  });
+  expect(mockDisk.get(a)).toBe('old');
+  expect(mockDisk.get(b)).toBe('dup');
+  expect(mockDisk.get(result.added[0].id)).toBe('new');
+});
+
+test('新規コピーの照合不能は失敗として原本と既存曲を残す', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(1);
+  mockDisk.set('original', 'new');
+  mockUnreadable.add(b);
+  expect(await importMusic()).toMatchObject({
+    added: [], failed: 3, unreadable: 0,
+  });
+  expect(mockDisk.has(b)).toBe(false);
+  expect(mockDisk.get('original')).toBe('new');
+  expect(mockDisk.get(a)).toBe('a');
 });

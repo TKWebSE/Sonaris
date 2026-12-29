@@ -52,12 +52,16 @@ jest.mock('./storage', () => ({
   importMusic: async () => ({
     added: [{ id: 'track-1.mp3', title: 'Local', artist: 'この端末' }],
     failed: 0,
+    unreadable: 1,
   }),
   save: (v: unknown) => mockSave(v),
   source: (s: string) => s,
 }));
 jest.setTimeout(20000);
 beforeEach(() => {
+  // VirtualizedList batches updates on a timer. Advance it inside RNTL's
+  // waitFor/act boundaries, including tests without explicit clock advances.
+  jest.useFakeTimers();
   jest.clearAllMocks();
   Object.assign(mockStatus, {
     playing: false, isLoaded: true, currentTime: 0, duration: 39, didJustFinish: false,
@@ -91,6 +95,7 @@ test('追加後に端末の曲を選び、検索を解除できる', async () =>
   render(<Library />);
   fireEvent.press(screen.getByText('＋ MP3を追加'));
   fireEvent.press(await screen.findByText('Local'));
+  expect(screen.getByText('既存の 1 件は重複を確認できませんでした')).toBeTruthy();
   await waitFor(() =>
     expect(screen.getByTestId('selection')).toHaveTextContent('Local'),
   );
@@ -214,7 +219,6 @@ test('曲変更は情報だけ更新し、最終曲停止とアンマウント�
 });
 
 test('4秒後に復元を断念し、再生が進むまで保存位置を保つ', async () => {
-  jest.useFakeTimers();
   mockStatus.duration = 0;
   const view = render(<Library />);
   await screen.findByText('準備中');
@@ -235,7 +239,6 @@ test('4秒後に復元を断念し、再生が進むまで保存位置を保つ'
 });
 
 test('期限前に始まったシークを期限後に重複実行しない', async () => {
-  jest.useFakeTimers();
   let finish!: () => void;
   mockSeek.mockImplementationOnce(() => new Promise<void>(done => { finish = done; }));
   mockStatus.duration = 0;
@@ -257,7 +260,6 @@ test('期限前に始まったシークを期限後に重複実行しない', as
 });
 
 test.each([true, false])('待機中の解除後に期限を無視する unmount=%s', async unmount => {
-  jest.useFakeTimers();
   mockStatus.duration = 0;
   const view = render(<Library />);
   await screen.findByText('準備中');

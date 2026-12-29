@@ -464,7 +464,7 @@ export function Library() {
     setBusy(true);
     setMessage('');
     try {
-      const { added, failed, duplicates } = await importMusic();
+      const { added, failed, duplicates, unreadable } = await importMusic();
       if (added.length) {
         setQuery('');
         setFilter(0);
@@ -479,12 +479,15 @@ export function Library() {
           };
         });
       }
-      if (duplicates) setMessage(duplicates + ' 件は取込済みです');
+      const notices = [];
+      if (duplicates) notices.push(duplicates + ' 件は取込済みです');
       if (failed)
-        setMessage(
-          failed +
-            ' 件を取り込めませんでした。MP3形式と空き容量を確認してください',
+        notices.push(
+          failed + ' 件を取り込めませんでした。MP3形式と空き容量を確認してください',
         );
+      if (unreadable)
+        notices.push('既存の ' + unreadable + ' 件は重複を確認できませんでした');
+      setMessage(notices.join('。'));
     } catch {
       setMessage('ファイルを開けませんでした');
     } finally {
