@@ -2,6 +2,12 @@ import { restore, save, importMusic, removeCopy } from './storage';
 
 const mockDisk = new Map<string, string>();
 let mockFail = false;
+jest.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: async (uri: string, options: { md5: boolean }) => {
+    const data = mockDisk.get(uri);
+    return { exists: !!data, size: data?.length, md5: options.md5 && data };
+  },
+}));
 jest.mock('expo-file-system', () => {
   class File {
     uri: string;
@@ -18,7 +24,7 @@ jest.mock('expo-file-system', () => {
       return mockDisk.get(this.uri)?.length ?? 0;
     }
     get md5() {
-      return this.textSync();
+      throw Error('synchronous checksum');
     }
     textSync() {
       return mockDisk.get(this.uri)!;
@@ -33,7 +39,8 @@ jest.mock('expo-file-system', () => {
       file.write(this.textSync());
     }
     async copy(file: File) {
-      this.copySync(file);
+      if (mockFail) file.write("bad");
+      else this.copySync(file);
     }
     moveSync(file: File) {
       if (mockFail) throw Error('interrupted');
@@ -115,4 +122,11 @@ test('ID衝突、別名重複、読込失敗と削除範囲', async () => {
   expect(mockDisk.has(b)).toBe(false);
   expect(mockDisk.get('original')).toBe('new');
   expect(mockDisk.get(a)).toBe('a');
+});
+
+test('同じ長さでも内容が違うコピーは取り込まない', async () => {
+  mockDisk.set('original', 'new');
+  mockFail = true;
+  expect(await importMusic()).toMatchObject({ added: [], failed: 3 });
+  expect([...mockDisk.keys()]).toEqual([a, 'original']);
 });

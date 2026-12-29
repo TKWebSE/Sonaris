@@ -1,3 +1,4 @@
+import { getInfoAsync } from 'expo-file-system/legacy';
 import { File, Paths } from 'expo-file-system';
 import * as Picker from 'expo-document-picker';
 
@@ -124,6 +125,13 @@ export function source(id: string) {
   return { uri: new File(Paths.document, id).uri };
 }
 
+// SDK 57's File.md5 blocks JS. Both native platforms expose async file info.
+async function checksum(file: File) {
+  const info = await getInfoAsync(file.uri, { md5: true });
+  if (!info.exists || !info.size || !info.md5) throw Error('unreadable');
+  return { size: info.size, digest: info.md5 };
+}
+
 export async function importMusic() {
   const response = await Picker.getDocumentAsync({
     type: 'audio/mpeg',
@@ -134,6 +142,7 @@ export async function importMusic() {
   let failed = 0;
   let duplicates = 0;
   const existing = response.canceled ? [] : copies();
+  const digests = new Map<string, string>();
   let serial = 0;
   if (!response.canceled) {
     for (const asset of response.assets) {
@@ -145,17 +154,26 @@ export async function importMusic() {
       const tmp = new File(asset.uri);
       try {
         if (!/\.mp3$/i.test(asset.name)) throw Error('format');
-        const digest = tmp.md5;
-        if (!digest || !tmp.size) throw Error('unreadable');
-        if (
-          existing.some((file) => file.size === tmp.size && file.md5 === digest)
-        ) {
+        const { size, digest } = await checksum(tmp);
+        let duplicate = false;
+        for (const file of existing) {
+          if (file.size !== size) continue;
+          const hash = digests.get(file.uri) ?? (await checksum(file)).digest;
+          digests.set(file.uri, hash);
+          if (hash === digest) {
+            duplicate = true;
+            break;
+          }
+        }
+        if (duplicate) {
           duplicates++;
           continue;
         }
         await tmp.copy(dest);
-        if (dest.size !== tmp.size || dest.md5 !== digest)
+        const copied = await checksum(dest);
+        if (copied.size !== size || copied.digest !== digest)
           throw Error('incomplete');
+        digests.set(dest.uri, digest);
         existing.push(dest);
         added.push({
           id,

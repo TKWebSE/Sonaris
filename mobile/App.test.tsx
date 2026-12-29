@@ -14,7 +14,7 @@ const mockPlay = jest.fn(),
 const mockPlayer = {
   play: mockPlay,
   updateLockScreenMetadata: jest.fn(),
-  currentStatus: { playing: false },
+  currentStatus: { playing: false, duration: 39, currentTime: 0 },
   replace: jest.fn(),
   clearLockScreenControls: jest.fn(),
   pause: jest.fn(),
@@ -23,6 +23,7 @@ const mockPlayer = {
   setActiveForLockScreen: mockLock,
 };
 const mockStatus = {
+  error: null as string | null,
   playing: false,
   isLoaded: true,
   currentTime: 0,
@@ -61,7 +62,8 @@ beforeEach(() => {
   Object.assign(mockStatus, {
     playing: false, isLoaded: true, currentTime: 0, duration: 39, didJustFinish: false,
   });
-  mockPlayer.currentStatus.playing = false;
+  mockStatus.error = null;
+  Object.assign(mockPlayer.currentStatus, { playing: false, duration: 39, currentTime: 0 });
   mockPlayer.replace.mockImplementation(() => {
     mockStatus.didJustFinish = false;
     mockStatus.playing = false;
@@ -281,4 +283,38 @@ test('前曲の終端通知で新しい曲を飛ばさない', async () => {
   view.rerender(<Library />);
   expect(mockPlayer.replace).toHaveBeenCalledTimes(2);
   expect(mockPlayer.clearLockScreenControls).not.toHaveBeenCalled();
+});
+
+test.each(['replace', 'status'])('読込失敗時に旧タイトルを解除し再登録できる %s', async kind => {
+  const view = render(<Library />);
+  await screen.findByText('停止中');
+  fireEvent.press(screen.getByLabelText('再生'));
+  if (kind === 'replace') mockPlayer.replace.mockImplementationOnce(() => { throw Error('invalid'); });
+  else mockStatus.error = 'invalid';
+  fireEvent.press(screen.getByLabelText('次の曲'));
+  expect(mockPlayer.clearLockScreenControls).toHaveBeenCalledTimes(1);
+  expect(mockPlay).toHaveBeenCalledTimes(1);
+  mockStatus.error = null;
+  fireEvent.press(screen.getByText('Dusk'));
+  expect(mockLock).toHaveBeenCalledTimes(2);
+  view.unmount();
+});
+
+test('100msの合成曲は再生中通知なしでもネイティブ終端で一度だけ進む', async () => {
+  const view = render(<Library />);
+  await screen.findByText('停止中');
+  fireEvent.press(screen.getAllByText('Dusk')[0]);
+  mockStatus.duration = 0.1;
+  mockPlayer.currentStatus.duration = 0.1;
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  expect(mockPlayer.replace).toHaveBeenCalledTimes(2);
+  mockStatus.didJustFinish = false;
+  view.rerender(<Library />);
+  mockPlayer.currentStatus.currentTime = 0.1;
+  mockStatus.didJustFinish = true;
+  view.rerender(<Library />);
+  expect(mockPlayer.replace).toHaveBeenCalledTimes(3);
+  expect(screen.getByTestId('selection')).toHaveTextContent('Bloom');
+  expect(mockLock).toHaveBeenCalledTimes(1);
 });
