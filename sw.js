@@ -1,6 +1,6 @@
 // 画面の部品だけを保存し、サーバーが止まっていても開けるようにする。
 // 音源は扱わない（IndexedDB にあり、この処理を通らない）。
-const CACHE = 'spoootify-0.3.0';
+const CACHE = 'spoootify-0.3.0-drop';
 const FILES = [
   './',
   './index.html',
