@@ -247,6 +247,42 @@ await check('コードは歌詞の上、TAB 譜は桁を保って横にスクロ
   assert.ok(await page.locator('#sheet').evaluate((box) => box.scrollWidth > box.clientWidth));
 });
 
+await check('曲一覧の幅を変更・開閉しても譜面と再生を維持', async () => {
+  const bar = page.getByRole('separator', { name: '曲一覧の幅' });
+  const width = () => page.locator('.library').evaluate(node => node.offsetWidth);
+  const initial = await width();
+  const player = await page.locator('audio').elementHandle();
+  const { x, y } = await bar.boundingBox();
+  await page.mouse.move(x + 8, y + 100);
+  await page.mouse.down();
+  await page.mouse.move(100, y + 100);
+  await page.mouse.up();
+  assert.equal(await width(), 320);
+  await bar.press('ArrowRight');
+  assert.equal(await width(), 336);
+  await page.screenshot({ path: 'test-output/panels-pc.jpg', quality: 90, scale: 'css' });
+  await bar.press('Enter');
+  assert.equal(await width(), 0);
+  await page.click('#fold');
+  assert.equal(await width(), 336);
+  await bar.press('End');
+  assert.equal(await page.locator('.stage').evaluate(node => node.offsetWidth), 420);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await noOverflow(page, 'PC最小幅');
+  assert.equal(await page.locator('.stage').evaluate(node => node.offsetWidth), 420);
+  await page.setViewportSize({ width: 899, height: 800 });
+  assert.ok(await bar.isHidden());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bar.press('Home');
+  assert.equal(await width(), 320);
+  await page.click('#resetWidth');
+  assert.equal(await width(), initial);
+  await bar.press('ArrowLeft');
+  assert.equal(await width(), initial - 16);
+  assert.equal(await page.locator('#sheet pre').textContent(), TAB);
+  assert.ok(await player.evaluate(node => node === document.querySelector('audio') && !node.paused));
+});
+
 await check('編集・上限・読めないファイル', async () => {
   await page.click('#edit');
   await page.setInputFiles('#sheetPicker', { name: 'x.tab', mimeType: '', buffer: silence(1, 1) });
@@ -266,6 +302,9 @@ await check('再起動しても曲・お気に入り・位置・譜面が残り�
   await page.close();
   page = await open(desktop);
   await page.waitForFunction(() => document.getElementById('elapsed').textContent === '0:21');
+  assert.equal(await page.locator('.library').evaluate(node => node.offsetWidth), 537);
+  await page.locator('#splitter').dblclick();
+  assert.equal(await page.evaluate(() => localStorage.getItem('sonaris.libraryWidth')), null);
   assert.equal(await page.getAttribute('#ambient', 'aria-pressed'), 'false');
   assert.equal(await text(page, 'title'), '朝の練習');
   assert.equal(await page.evaluate(() => document.querySelector('audio').paused), true);
@@ -378,6 +417,9 @@ for (const [name, width, height] of [
     await page.screenshot({ path: `test-output/${name}-lyrics.png` });
     await register('TAB譜', sheet('asa.tab', TAB));
     await noOverflow(page, 'TAB 譜');
+    assert.ok(await page.locator('#splitter').isHidden());
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/panels-phone.jpg', quality: 90, scale: 'css' });
     await page.screenshot({ path: `test-output/${name}-tab.png` });
     // 指で押す部品は 40px 以上、下部の操作に隠れない
     const small = await page.evaluate(() =>
