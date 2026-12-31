@@ -299,6 +299,11 @@ input[type='search'] {
   display: flex;
   gap: var(--s2);
 }
+.chips button[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
 .chips button {
   border-radius: 22px;
   font-size: 14px;
