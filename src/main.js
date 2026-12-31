@@ -4,7 +4,7 @@ import { decodeText, lineAt, parseChords, parseLyrics } from './sheets.js';
 
 const GB = 1e9;
 const SETTINGS = 'spoootify';
-const REPEAT = { off: 'リピートなし', all: '全曲リピート', one: '1曲リピート' };
+const REPEAT = { off: 'リピート再生（オフ）', all: 'リピート再生（全曲）', one: 'リピート再生（1曲）' };
 const MODES = {
   lyrics: {
     name: '歌詞',
@@ -109,7 +109,7 @@ app.innerHTML = `
   <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" disabled><time id="duration">0:00</time></div>
   <button type="button" class="mini" id="mini" aria-label="再生中の曲と譜面を開く"><span class="art" id="miniArt" aria-hidden="true"></span><span id="miniTitle">曲が選ばれていません</span></button>
   <div class="controls">
-    <button type="button" id="shuffle" class="round" aria-label="シャッフル" aria-pressed="false">${icon('shuffle')}</button>
+    <button type="button" id="shuffle" class="round" aria-label="シャッフル再生（オフ）" aria-pressed="false">${icon('shuffle')}</button>
     <button type="button" id="prev" class="round" aria-label="前の曲">${icon('previous')}</button>
     <button type="button" id="play" class="round play" aria-label="再生">${icon('play')}</button>
     <button type="button" id="next" class="round" aria-label="次の曲">${icon('next')}</button>
@@ -749,7 +749,27 @@ function show(view) {
   }
 }
 
+function connectModeTips() {
+  const buttons = [el('shuffle'), el('repeat')];
+  function showOnly(active) {
+    for (const button of buttons) button.classList.toggle('dismissed', button !== active);
+  }
+  for (const button of buttons) {
+    button.onpointerenter = event => {
+      if (event.pointerType !== 'mouse') return;
+      showOnly(button);
+      button.classList.add('mouse-over');
+    };
+    button.onpointerleave = () => button.classList.remove('mouse-over');
+    button.onfocus = () => showOnly(button);
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') showOnly(null);
+  });
+}
+
 function drawModes() {
+  el('shuffle').setAttribute('aria-label', settings.random ? 'シャッフル再生（オン）' : 'シャッフル再生（オフ）');
   el('shuffle').setAttribute('aria-pressed', String(settings.random));
   el('repeat').setAttribute('aria-pressed', String(settings.repeat !== 'off'));
   el('repeat').setAttribute('aria-label', REPEAT[settings.repeat]);
@@ -857,6 +877,7 @@ function connectPanels() {
 
 function connect() {
   connectPanels();
+  connectModeTips();
   connectAmbient();
   el('clearSearch').onclick = clearSearch;
   el('search').onkeydown = (event) => {
