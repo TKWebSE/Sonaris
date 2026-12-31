@@ -84,8 +84,9 @@ app.innerHTML = `
     aria-controls="library" aria-label="曲一覧の幅" title="ドラッグ・左右キーで幅を変更、Enterで開閉、ダブルクリックで初期幅"></div>
   <section class="stage glass" aria-label="再生中の曲">
     <div class="now">
-      <div class="art" id="art" aria-hidden="true"></div>
-      <div class="names"><p id="status" aria-live="polite">曲を選んでください</p><h2 id="title">好きな曲を聴こう</h2><p id="note">この端末のMP3だけを再生します</p></div>
+      <button type="button" class="art" id="art" aria-label="ジャケット画像を選択" title="ジャケット画像を選択" disabled></button>
+      <div class="names"><p id="status" aria-live="polite">曲を選んでください</p><h2 id="title">好きな曲を聴こう</h2><p id="note">この端末のMP3だけを再生します</p>
+        <button type="button" id="clearCover" hidden>画像を外す</button></div>
     </div>
     <div class="tabs" role="tablist" aria-label="練習用の表示">
       ${Object.entries(MODES)
@@ -127,6 +128,13 @@ app.innerHTML = `
 <input id="picker" hidden multiple type="file" accept=".mp3,audio/mpeg">
 <input id="sheetPicker" hidden type="file">
 <audio preload="metadata"></audio>
+<input id="coverPicker" hidden type="file" accept="image/png,image/jpeg,image/webp">
+<dialog id="coverDialog" class="glass" aria-labelledby="coverTitle">
+  <h2 id="coverTitle"></h2><p id="coverSong"></p>
+  <img id="coverPreview" alt="ジャケットのプレビュー" hidden>
+  <p id="coverHint"></p><p id="coverError" role="alert"></p>
+  <div class="actions"><button id="coverCancel">やめる</button><button class="primary" id="coverSave">保存</button></div>
+</dialog>
 <dialog id="editor" class="glass" aria-labelledby="editorTitle"><form method="dialog">
   <h2 id="editorTitle"></h2><p id="editorHint"></p>
   <textarea id="text" rows="12" spellcheck="false" aria-label="本文"></textarea>
@@ -239,6 +247,7 @@ function drawList() {
     song.className = 'song';
     if (track.id === currentId) song.setAttribute('aria-current', 'true');
     art.className = 'art';
+    paintCover(art, track.cover);
     art.style.setProperty('--hue', hue(track.id));
     art.setAttribute('aria-hidden', 'true');
     title.textContent = track.title;
@@ -287,9 +296,9 @@ function drawList() {
 
 async function toggleLike(id) {
   const track = tracks.find((item) => item.id === id);
-  const changed = { ...track, liked: !track.liked };
+  let changed;
   try {
-    await library.update(changed);
+    changed = await library.update(id, { liked: !track.liked });
   } catch {
     return notify('お気に入りを保存できませんでした。');
   }
@@ -406,6 +415,111 @@ function unload() {
   saveSettings();
 }
 
+function paintCover(node, cover) {
+  node.style.backgroundImage = typeof cover === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(cover) ? 'url("' + cover + '")' : '';
+}
+
+function drawCover() {
+  const track = current();
+  el('art').disabled = !track;
+  el('clearCover').hidden = !track?.cover;
+  paintCover(el('art'), track?.cover);
+  paintCover(el('miniArt'), track?.cover);
+}
+
+async function prepareCover(file) {
+  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error();
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const tag = String.fromCharCode(...bytes);
+  const valid = (file.type === 'image/jpeg' && tag.startsWith('\xff\xd8\xff')) ||
+    (file.type === 'image/png' && tag.startsWith('\x89PNG\r\n\x1a\n')) ||
+    (file.type === 'image/webp' && tag.startsWith('RIFF') && tag.slice(8) === 'WEBP');
+  if (!valid) throw new Error();
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+    });
+    const { naturalWidth: w, naturalHeight: h } = image;
+    if (!w || !h || w * h > 16000000 || Math.max(w, h) > 8192) throw new Error();
+    const side = Math.min(w, h);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.min(side, 384);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#07201a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    const result = canvas.toDataURL('image/jpeg', 0.88);
+    if (!result.startsWith('data:image/jpeg;base64,')) throw new Error();
+    return result;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function connectCovers() {
+  const picker = el('coverPicker');
+  const dialog = el('coverDialog');
+  const save = el('coverSave');
+  const cancel = el('coverCancel');
+  let selected;
+  let busy = false;
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => el('coverPreview').removeAttribute('src');
+  el('art').onclick = () => {
+    selected = current();
+    if (selected) picker.click();
+  };
+  picker.onchange = () => {
+    const [file] = picker.files;
+    const track = selected;
+    picker.value = '';
+    if (!file || !track) return;
+    edit(track, file);
+  };
+  el('clearCover').onclick = () => edit(current(), null);
+
+  async function edit(track, file) {
+    const preview = el('coverPreview');
+    el('coverTitle').textContent = file ? 'ジャケットを変更' : 'ジャケットを外しますか？';
+    el('coverSong').textContent = track.title;
+    el('coverHint').textContent = file ? 'ご自身の画像か使用許可のある画像だけを保存してください。' : 'この曲の表示を元の模様に戻します。元の画像ファイルは残ります。';
+    el('coverError').textContent = '';
+    save.textContent = file ? '保存' : '外す';
+    save.disabled = preview.hidden = true;
+    dialog.showModal();
+    let cover = null;
+    const commit = async () => {
+      busy = save.disabled = cancel.disabled = true;
+      try {
+        const changed = await library.update(track.id, { cover });
+        tracks = tracks.map(item => item.id === track.id ? changed : item);
+        drawCover();
+        drawList();
+        dialog.close();
+      } catch {
+        el('coverError').textContent = '保存できませんでした。空き容量を確認してください。';
+      } finally {
+        busy = save.disabled = cancel.disabled = false;
+      }
+    };
+    save.onclick = commit;
+    try {
+      if (file) cover = await prepareCover(file);
+      if (!dialog.open || save.onclick !== commit) return;
+      preview.src = cover || track.cover;
+      save.disabled = preview.hidden = false;
+    } catch {
+      if (dialog.open && save.onclick === commit)
+        el('coverError').textContent = '画像を読み込めません。PNG・JPEG・WebP、5 MiB以下、1600万画素以下、各辺8192px以下の画像を選んでください。';
+    }
+  }
+}
+
 function showTrack() {
   const track = current();
   el('title').textContent = track?.title ?? '好きな曲を聴こう';
@@ -413,6 +527,7 @@ function showTrack() {
   el('note').textContent = track
     ? formatSize(track.size)
     : 'この端末のMP3だけを再生します';
+  drawCover();
   for (const id of ['art', 'miniArt'])
     el(id).style.setProperty('--hue', track ? hue(track.id) : 228);
   el('seek').disabled = true;
@@ -890,6 +1005,7 @@ function connectPanels() {
 }
 
 function connect() {
+  connectCovers();
   connectPanels();
   connectModeTips();
   connectAmbient();

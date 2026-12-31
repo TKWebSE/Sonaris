@@ -992,3 +992,10 @@ input[type='number'] {
     outline: 2px solid Highlight;
   }
 }
+
+.art { background-size: cover; background-position: center; }
+#art { padding: 0; border: 0; }
+#clearCover { font-size: 13px; margin-top: var(--s1); }
+#coverPreview { display: block; width: min(220px, 42vh, 100%); margin: var(--s3) auto; border-radius: var(--s4); }
+#coverSong { overflow-wrap: anywhere; }
+#coverError { color: var(--danger); }
