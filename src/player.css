@@ -496,6 +496,19 @@ meter::-moz-meter-bar {
   width: 80px;
   padding: 0 var(--s1) 0 var(--s2);
 }
+/* 強制カラーではブラウザ標準の矢印を使う。 */
+@media (forced-colors: none) {
+  #rate {
+    appearance: none;
+    padding-right: var(--s6);
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(-45deg, transparent 50%, currentColor 50%);
+    background-size: var(--s1) var(--s1);
+    background-position: right var(--s3) center, right var(--s2) center;
+    background-repeat: no-repeat;
+  }
+}
 #source {
   flex: 1;
   min-width: 0;
