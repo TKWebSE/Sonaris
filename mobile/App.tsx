@@ -495,7 +495,7 @@ export function Library() {
     <SafeAreaView style={s.screen}>
       <StatusBar barStyle="light-content" />
       <View style={s.top}>
-        <Text style={s.tag}>SPOOOTIFY / LOCAL</Text>
+        <Text style={s.tag}>Sonaris / LOCAL</Text>
         <View style={s.between}>
           <Text accessibilityRole="header" style={s.heading}>
             ライブラリ

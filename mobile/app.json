@@ -1,6 +1,7 @@
 {
   "expo": {
-    "name": "Spoootify",
+    "name": "Sonaris",
+    "icon": "./assets/sonaris.png",
     "slug": "spoootify",
     "version": "0.2.0",
     "ios": {

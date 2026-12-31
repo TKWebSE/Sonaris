@@ -75,7 +75,7 @@ export function renderApp(library) {
 
   return [
     `<div class="app" data-testid="app-root">`,
-    `<header class="app-header"><h1 class="logo">Spoootify</h1></header>`,
+    `<header class="app-header"><h1 class="logo">Sonaris</h1></header>`,
     `<nav class="app-nav" aria-label="メイン"><ul>${nav}</ul></nav>`,
     `<main class="app-main" id="home">`,
     `<section aria-labelledby="playlists-heading"><h2 id="playlists-heading">プレイリスト</h2><ul class="card-list">${playlists}</ul></section>`,

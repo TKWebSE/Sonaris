@@ -44,6 +44,14 @@ async function open(context, address = url) {
   });
   await page.goto(address);
   await page.waitForSelector('[data-ready]');
+  assert.equal(await page.title(), 'Sonaris');
+  assert.equal(await page.innerText('h1.logo'), 'Sonaris');
+  assert.equal(await page.locator('.logo img').evaluate(async img => {
+    await img.decode();
+    return img.naturalWidth;
+  }), 64);
+  if (address.startsWith('file:'))
+    assert.match(await page.getAttribute('link[rel=icon]', 'href'), /^data:image\/png;base64,/);
   return page;
 }
 const text = (page, id) => page.locator('#' + id).innerText();
@@ -134,6 +142,9 @@ await check('曲送り・曲末・リピート', async () => {
 
 await check('検索とお気に入り', async () => {
   await page.click('[aria-label="Night Drive（自作）をお気に入り"]');
+  assert.equal(await page.evaluate(() => localStorage.getItem('spoootify') !== null), true);
+  assert.ok(await page.evaluate(async () =>
+    (await indexedDB.databases()).some(db => db.name === 'spoootify' && db.version === 1)));
   await page.click('#filterLiked');
   assert.deepEqual(await titles(page), ['Night Drive（自作）']);
   await page.click('#filterAll');
@@ -287,7 +298,7 @@ await check('削除は選んだ曲だけ。やめることもできる', async (
 });
 await desktop.close();
 
-const portable = path.join(mkdtempSync(path.join(tmpdir(), 'spoootify-')), 'Spoootify.html');
+const portable = path.join(mkdtempSync(path.join(tmpdir(), 'spoootify-')), 'Sonaris.html');
 execFileSync(process.execPath, ['scripts/portable.js', portable]);
 await check('1ファイル版もそのまま開ける', async () => {
   const context = await browser.newContext();
