@@ -112,6 +112,40 @@ await check('名前が違っても同じ中身は重ねて保存しない', asyn
   assert.equal(await text(page, 'title'), '朝の練習');
 });
 
+await check('再生モードのマウス表示・キーボード操作・解除', async () => {
+  const tip = (id, state) => page.waitForFunction(([id, state]) => {
+    const button = document.getElementById(id);
+    const style = getComputedStyle(button, '::after');
+    return state ? style.visibility === 'visible' && style.content.includes(state)
+      && button.getAttribute('aria-label') === state : style.visibility === 'hidden';
+  }, [id, state]);
+  const player = await page.locator('audio').elementHandle();
+  await page.hover('#shuffle');
+  await tip('shuffle', 'シャッフル再生（オフ）');
+  await page.click('#shuffle');
+  await tip('shuffle', 'シャッフル再生（オン）');
+  await page.keyboard.press('Escape');
+  await tip('shuffle', null);
+  await page.click('#shuffle');
+  await page.mouse.move(0, 0);
+  await page.press('#next', 'Tab');
+  await tip('repeat', 'リピート再生（オフ）');
+  await page.keyboard.press('Space');
+  await tip('repeat', 'リピート再生（全曲）');
+  await page.keyboard.press('Enter');
+  await tip('repeat', 'リピート再生（1曲）');
+  await page.screenshot({ path: 'test-output/modes-pc.jpg', quality: 90, scale: 'css' });
+  await page.keyboard.press('Space');
+  await tip('repeat', 'リピート再生（オフ）');
+  await page.hover('#shuffle');
+  await tip('shuffle', 'シャッフル再生（オフ）');
+  await tip('repeat', null);
+  await page.mouse.move(0, 0);
+  await tip('shuffle', null);
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await player.evaluate(node => node === document.querySelector('audio') && !node.paused));
+});
+
 await check('曲送り・曲末・リピート', async () => {
   await page.click('#next');
   await heading(page, 'Night Drive（自作）');
@@ -132,7 +166,7 @@ await check('曲送り・曲末・リピート', async () => {
   await nearEnd();
   await heading(page, '朝の練習');
   await page.click('#repeat');
-  assert.equal(await page.getAttribute('#repeat', 'aria-label'), '1曲リピート');
+  assert.equal(await page.getAttribute('#repeat', 'aria-label'), 'リピート再生（1曲）');
   await status(page, '再生中');
   await nearEnd();
   await page.waitForFunction(() => document.getElementById('elapsed').textContent === '0:01');
@@ -390,6 +424,14 @@ for (const [name, width, height] of [
     await page.setInputFiles('#picker', songs);
     await status(page, '再生中');
     assert.equal(await page.isDisabled('#ambient'), true);
+    for (const id of ['shuffle', 'repeat']) {
+      await page.tap('#' + id);
+      assert.equal(await page.getAttribute('#' + id, 'aria-pressed'), 'true');
+      assert.equal(await page.locator('#' + id).evaluate(node => getComputedStyle(node, '::after').visibility), 'hidden');
+    }
+    assert.ok(await page.locator('audio').evaluate(node => !node.paused));
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/modes-phone.jpg', quality: 90, scale: 'css' });
     await page.tap('[aria-label="朝の練習をお気に入り"]');
     await page.waitForSelector('[aria-label="朝の練習をお気に入り"][aria-pressed=true]');
     await page.tap('#filterLiked');

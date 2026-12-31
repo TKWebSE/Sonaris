@@ -680,6 +680,36 @@ input[type='range']:disabled {
 .controls .round[aria-pressed='false'] {
   color: var(--muted);
 }
+/* 読み上げ名と表示を同期。タッチの擬似 hover は使わない。 */
+:is(#shuffle, #repeat)::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: 100%;
+  padding: var(--s2) var(--s3);
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: var(--s2);
+  font-size: 13px;
+  visibility: hidden;
+}
+@media (max-width: 899px) {
+  :is(#shuffle, #repeat)::after {
+    bottom: calc(100% + 44px);
+    pointer-events: none;
+  }
+}
+#shuffle::after { left: 0; }
+#repeat::after { right: 0; }
+:is(#shuffle, #repeat).mouse-over:not(.dismissed)::after {
+  visibility: visible;
+  transition: visibility 0s 300ms;
+}
+:is(#shuffle, #repeat):focus-visible:not(.dismissed)::after {
+  visibility: visible;
+  transition: none;
+}
 .controls b {
   position: absolute;
   right: 6px;
