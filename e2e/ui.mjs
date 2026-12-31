@@ -78,6 +78,8 @@ let page = await open(desktop);
 
 await check('空の状態と取り込み', async () => {
   assert.match(await text(page, 'list'), /まだ曲がありません/);
+  await page.keyboard.press('9');
+  assert.equal(await page.locator('audio').evaluate(a => a.currentTime), 0);
   await page.setInputFiles('#picker', [...songs, sheet('memo.txt', 'x')]);
   await status(page, '再生中');
   assert.deepEqual(await titles(page), ['朝の練習', 'Night Drive（自作）', '<b>太字</b>']);
@@ -110,6 +112,50 @@ await check('名前が違っても同じ中身は重ねて保存しない', asyn
   await page.waitForFunction(() => /追加済み/.test(document.getElementById('notice').textContent));
   assert.equal((await titles(page)).length, 3);
   assert.equal(await text(page, 'title'), '朝の練習');
+});
+
+await check('数字キーとテンキーで現在曲をシークし入力操作を保護', async () => {
+  const audio = page.locator('audio');
+  const ratio = () => audio.evaluate(a => a.currentTime / a.duration);
+  await page.click('#play');
+  assert.ok(await audio.evaluate(a => a.paused));
+  for (let digit = 0; digit <= 9; digit++) {
+    await page.keyboard.press(String(digit));
+    assert.ok(Math.abs(await ratio() - digit / 10) < 0.001);
+  }
+  // Num Lock 有効時のテンキーイベント
+  await page.dispatchEvent('#play', 'keydown', { key: '5', code: 'Numpad5', location: 3 });
+  assert.ok(Math.abs(await ratio() - 0.5) < 0.001);
+  assert.ok(await audio.evaluate(a => a.paused));
+  await page.hover('#seek');
+  assert.match(await page.getAttribute('#seek', 'title'), /10〜90%/);
+  await page.screenshot({ path: 'test-output/seek-pc.jpg', quality: 90, scale: 'css' });
+  for (const flag of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey', 'isComposing', 'repeat'])
+    await page.dispatchEvent('#play', 'keydown', { key: '8', [flag]: true });
+  await page.press('#search', '8');
+  assert.equal(await page.inputValue('#search'), '8');
+  await page.fill('#search', '');
+  await page.click('#storage');
+  await page.focus('dialog[open] button');
+  await page.keyboard.press('8');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const editor = document.createElement('div');
+    editor.contentEditable = 'true';
+    document.body.append(editor);
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }));
+    editor.remove();
+    const a = document.querySelector('audio');
+    Object.defineProperty(a, 'duration', { value: NaN, configurable: true });
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }));
+    delete a.duration;
+  });
+  assert.ok(Math.abs(await ratio() - 0.5) < 0.001);
+  await page.click('#play');
+  await page.keyboard.press('2');
+  assert.ok(await audio.evaluate(a => !a.paused && Math.abs(a.currentTime - a.duration * 0.2) < 1));
+  assert.equal(await text(page, 'title'), '朝の練習');
+  await page.keyboard.press('0');
 });
 
 await check('再生モードのマウス表示・キーボード操作・解除', async () => {
@@ -447,6 +493,14 @@ for (const [name, width, height] of [
     await page.click('#list .empty button');
     assert.equal((await titles(page)).length, 3);
     await noOverflow(page, 'ライブラリ');
+    if (name === 'phone') {
+      await page.tap('#play');
+      await page.keyboard.press('5');
+      assert.ok(await page.locator('audio').evaluate(a => a.paused && Math.abs(a.currentTime / a.duration - 0.5) < 0.001));
+      await page.screenshot({ path: 'test-output/seek-phone.jpg', quality: 90, scale: 'css' });
+      await page.keyboard.press('0');
+      await page.tap('#play');
+    }
     await page.screenshot({ path: `test-output/${name}-library.png` });
     await page.click('#mini');
     await register('歌詞', sheet('asa.lrc', '[00:00.00]窓をあけて 息をすう\n[00:04.00]ゆっくり数える 1と2と\n[00:08.00]指をほぐして もういちど\n[00:12.00]音をならして 朝がくる\n[00:16.00]おわりの一行'));
