@@ -268,6 +268,7 @@ await check('曲一覧の幅を変更・開閉しても譜面と再生を維持'
   await bar.press('End');
   assert.equal(await page.locator('.stage').evaluate(node => node.offsetWidth), 420);
   await page.setViewportSize({ width: 900, height: 800 });
+  await page.waitForFunction(() => document.getElementById("splitter").getAttribute("aria-valuemax") === "416");
   await noOverflow(page, 'PC最小幅');
   assert.equal(await page.locator('.stage').evaluate(node => node.offsetWidth), 420);
   await page.setViewportSize({ width: 899, height: 800 });
