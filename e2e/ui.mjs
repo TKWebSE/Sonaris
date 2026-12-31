@@ -145,15 +145,33 @@ await check('検索とお気に入り', async () => {
   assert.equal(await page.evaluate(() => localStorage.getItem('spoootify') !== null), true);
   assert.ok(await page.evaluate(async () =>
     (await indexedDB.databases()).some(db => db.name === 'spoootify' && db.version === 1)));
+  const order = await titles(page);
+  const checkFilters = async liked => {
+    assert.equal(await page.getAttribute('#filterLiked', 'aria-pressed'), String(liked));
+    assert.equal(await page.getAttribute('#filterAll', 'aria-pressed'), String(!liked));
+    assert.equal(await page.locator('.chips [aria-pressed=true]').evaluate(
+      node => getComputedStyle(node).textDecorationLine), 'underline');
+  };
   await page.click('#filterLiked');
+  await checkFilters(true);
   assert.deepEqual(await titles(page), ['Night Drive（自作）']);
-  await page.click('#filterAll');
+  await page.screenshot({ path: 'test-output/favorites-pc.jpg', quality: 90, scale: 'css' });
+  await page.click('#filterLiked');
+  await checkFilters(false);
+  assert.deepEqual(await titles(page), order);
+  assert.equal(await page.getAttribute('[aria-label="Night Drive（自作）をお気に入り"]', 'aria-pressed'), 'true');
   await page.fill('#search', '練習');
   assert.deepEqual(await titles(page), ['朝の練習']);
   assert.equal(await text(page, 'searchSummary'), '検索中「練習」 · 1曲');
   await page.screenshot({ path: 'test-output/search-pc.jpg', quality: 90, scale: 'css' });
   await page.click('#filterLiked');
   assert.match(await text(page, 'list'), /該当する曲がありません/);
+  await page.press('#filterLiked', 'Space');
+  await checkFilters(false);
+  assert.equal(await page.inputValue('#search'), '練習');
+  assert.deepEqual(await titles(page), ['朝の練習']);
+  await page.press('#filterLiked', 'Enter');
+  await checkFilters(true);
   await page.press('#clearSearch', 'Enter');
   assert.deepEqual(await titles(page), ['Night Drive（自作）']);
   assert.ok(await page.locator('#search').evaluate(node => node === document.activeElement));
@@ -324,6 +342,14 @@ for (const [name, width, height] of [
     await page.setInputFiles('#picker', songs);
     await status(page, '再生中');
     assert.equal(await page.isDisabled('#ambient'), true);
+    await page.tap('[aria-label="朝の練習をお気に入り"]');
+    await page.waitForSelector('[aria-label="朝の練習をお気に入り"][aria-pressed=true]');
+    await page.tap('#filterLiked');
+    assert.deepEqual(await titles(page), ['朝の練習']);
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/favorites-phone.jpg', quality: 90, scale: 'css' });
+    await page.tap('#filterLiked');
+    assert.equal((await titles(page)).length, 3);
     await page.fill('#search', '夕暮れ');
     await noOverflow(page, '検索');
     if (name === 'phone')
