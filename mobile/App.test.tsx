@@ -75,6 +75,7 @@ test('復帰時は自動再生せず、選曲で再生とロック画面を更�
   render(<Library />);
   await waitFor(() => expect(mockSeek).toHaveBeenCalledWith(5));
   expect(mockPlay).not.toHaveBeenCalled();
+  expect(screen.getByText('Sonaris / LOCAL')).toBeTruthy();
   fireEvent.press(screen.getByText('Bloom'));
   await waitFor(() => expect(mockPlay).toHaveBeenCalledTimes(1));
   expect(mockLock).toHaveBeenCalledWith(

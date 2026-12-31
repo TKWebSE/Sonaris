@@ -8,7 +8,7 @@ const js = ['queue', 'library', 'sheets', 'main']
   )
   .join('\n');
 const html = read('index.html')
-  .replace(/^.*<link rel="(manifest|icon)".*\n/gm, '')
+  .replace(/^.*<link rel="(manifest|apple-touch-icon)".*\n/gm, '')
   .replace(
     /<link rel="stylesheet"[^>]*>/,
     () => '<style>' + read('src/player.css') + '</style>',
@@ -16,5 +16,6 @@ const html = read('index.html')
   .replace(
     /<script type="module"[^>]*><\/script>/,
     () => '<script type="module">' + js + '</script>',
-  );
-writeFileSync(process.argv[2] || 'Spoootify.html', html);
+  )
+  .replaceAll('./sonaris-64.png', 'data:image/png;base64,' + readFileSync('sonaris-64.png').toString('base64'));
+writeFileSync(process.argv[2] || 'Sonaris.html', html);
