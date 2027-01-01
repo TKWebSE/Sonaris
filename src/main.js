@@ -106,7 +106,7 @@ app.innerHTML = `
   </section>
 </main>
 <footer class="dock glass" aria-label="プレイヤー">
-  <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" disabled><time id="duration">0:00</time></div>
+  <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" title="数字キー・テンキーで移動（0で先頭、1〜9で10〜90%）" disabled><time id="duration">0:00</time></div>
   <button type="button" class="mini" id="mini" aria-label="再生中の曲と譜面を開く"><span class="art" id="miniArt" aria-hidden="true"></span><span id="miniTitle">曲が選ばれていません</span></button>
   <div class="controls">
     <button type="button" id="shuffle" class="round" aria-label="シャッフル再生（オフ）" aria-pressed="false">${icon('shuffle')}</button>
@@ -423,6 +423,7 @@ function showTrack() {
 
 async function choose(id, play = true, time = 0) {
   const turn = ++loading;
+  el('seek').disabled = true;
   const ready = upcoming?.id === id ? upcoming.blob : null;
   currentId = id;
   resumeAt = time;
@@ -523,6 +524,19 @@ function showPlaying() {
   el('play').innerHTML = icon(playing ? 'pause' : 'play');
   el('play').setAttribute('aria-label', playing ? '一時停止' : '再生');
   app.classList.toggle('playing', playing);
+}
+
+function seekByDigit(event) {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 ||
+      event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !/^[0-9]$/.test(event.key)) return;
+  const target = event.target;
+  if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]') ||
+      document.querySelector('dialog[open]')) return;
+  const length = audio.duration;
+  if (!currentId || el('seek').disabled || audio.error || audio.readyState < 1 ||
+      !Number.isFinite(length) || length <= 0) return;
+  event.preventDefault();
+  seekTo(length * (Number(event.key) / 10));
 }
 
 function seekTo(time) {
@@ -902,6 +916,8 @@ function connect() {
   };
   el('prev').onclick = () => step(-1);
   el('next').onclick = () => step(1);
+  el('seek').setAttribute('aria-description', el('seek').title);
+  document.addEventListener('keydown', seekByDigit);
   el('seek').oninput = () => seekTo(Number(el('seek').value));
   el('shuffle').onclick = () => {
     settings.random = !settings.random;
