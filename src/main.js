@@ -796,7 +796,7 @@ function connect() {
   };
   el('search').oninput = drawList;
   el('filterAll').onclick = () => filterLiked(false);
-  el('filterLiked').onclick = () => filterLiked(true);
+  el('filterLiked').onclick = () => filterLiked(!settings.liked);
   el('play').onclick = () => {
     if (!currentId) return step(1);
     if (audio.paused) start();
