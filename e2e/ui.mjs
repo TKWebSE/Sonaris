@@ -210,7 +210,15 @@ await check('LRC は再生に合わせて進み、行から移動できる', asy
 });
 
 await check('速さを変えても曲を移ると引き継ぐ', async () => {
-  await page.selectOption('#rate', '0.5');
+  const rate = page.getByRole('combobox', { name: '再生の速さ' });
+  await rate.press('ArrowDown');
+  assert.equal(await rate.inputValue(), '1.25');
+  assert.ok(await rate.evaluate(node => node.matches(':focus-visible')));
+  await page.locator('.tools').screenshot({ path: 'test-output/rate-pc.jpg', quality: 95 });
+  await rate.press('End');
+  assert.equal(await rate.inputValue(), '1.5');
+  await rate.press('Home');
+  assert.equal(await rate.inputValue(), '0.5');
   await page.click('#next');
   await heading(page, 'Night Drive（自作）');
   assert.equal(await page.evaluate(() => document.querySelector('audio').playbackRate), 0.5);
@@ -361,7 +369,12 @@ for (const [name, width, height] of [
     await page.click('#mini');
     await register('歌詞', sheet('asa.lrc', '[00:00.00]窓をあけて 息をすう\n[00:04.00]ゆっくり数える 1と2と\n[00:08.00]指をほぐして もういちど\n[00:12.00]音をならして 朝がくる\n[00:16.00]おわりの一行'));
     await page.click('#sheet button:has-text("指をほぐして")');
+    await page.selectOption('#rate', '0.75');
+    assert.equal(await page.inputValue('#rate'), '0.75');
     await noOverflow(page, '歌詞');
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/rate-phone.jpg', quality: 90, scale: 'css' });
+    await page.selectOption('#rate', '1');
     await page.screenshot({ path: `test-output/${name}-lyrics.png` });
     await register('TAB譜', sheet('asa.tab', TAB));
     await noOverflow(page, 'TAB 譜');
