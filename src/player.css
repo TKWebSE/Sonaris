@@ -804,6 +804,8 @@ input[type='number'] {
   }
 }
 
+#splitter, #fold, #resetWidth { display: none; }
+
 /* ---- PC（900px 以上） ---- */
 @media (min-width: 900px) {
   .app {
@@ -826,11 +828,29 @@ input[type='number'] {
   }
   main {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: var(--s4);
+    grid-template-columns: min(var(--library-width, 45%), calc(100% - var(--s4) - 420px)) var(--s4) minmax(0, 1fr);
     flex: 1;
     min-height: 0;
   }
+  main.folded .library { display: none !important; }
+  .stage { grid-column: 3; }
+  #fold, #resetWidth { display: inline-flex; font-size: 14px; }
+  #splitter {
+    grid-column: 2;
+    display: grid;
+    place-items: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  #splitter::before {
+    content: '';
+    height: 64px;
+    border-left: 4px solid var(--muted);
+    border-radius: var(--s1);
+  }
+  #splitter:is(:hover, :focus-visible, :active)::before { border-color: var(--cyan); }
+  main.folded #splitter { cursor: pointer; }
   .library,
   .stage {
     display: flex !important;

@@ -56,10 +56,12 @@ app.innerHTML = `
 <header class="top">
   <h1 class="logo"><img src="./sonaris-64.png" width="32" height="32" alt="">Sonaris</h1>
   <button type="button" id="ambient" aria-label="背景の動き" aria-pressed="false"></button>
+  <button type="button" id="fold" aria-controls="library">一覧を閉じる</button>
+  <button type="button" id="resetWidth">幅を戻す</button>
   ${addButton()}
 </header>
 <main>
-  <section class="library glass" aria-label="ライブラリ">
+  <section id="library" class="library glass" aria-label="ライブラリ">
     <div class="bar">
       <div class="chips" role="group" aria-label="表示する曲">
         <button type="button" id="filterAll" aria-pressed="true">すべて</button>
@@ -78,6 +80,8 @@ app.innerHTML = `
     <div id="searchSummary" role="status"></div>
     <ul id="list"></ul>
   </section>
+  <div id="splitter" role="separator" tabindex="0" aria-orientation="vertical"
+    aria-controls="library" aria-label="曲一覧の幅" title="ドラッグ・左右キーで幅を変更、Enterで開閉、ダブルクリックで初期幅"></div>
   <section class="stage glass" aria-label="再生中の曲">
     <div class="now">
       <div class="art" id="art" aria-hidden="true"></div>
@@ -779,7 +783,80 @@ function connectAmbient() {
   sync();
 }
 
+function connectPanels() {
+  const bar = el('splitter');
+  const main = bar.parentElement;
+  const key = 'sonaris.libraryWidth';
+  const min = 320;
+  let preferred = null;
+  let folded = false;
+  let drag = null;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (Number.isSafeInteger(saved) && saved >= min) preferred = saved;
+  } catch { /* 保存禁止でも操作できる */ }
+
+  const available = () => main.clientWidth - bar.offsetWidth;
+  const max = () => available() - 420;
+  const clamp = value => Math.min(max(), Math.max(min, Math.round(value)));
+  function draw(value = preferred) {
+    if (!bar.offsetWidth) return;
+    const width = folded ? 0 : clamp(value ?? available() * 5 / 11);
+    main.style.setProperty('--library-width', width + 'px');
+    main.classList.toggle('folded', folded);
+    el('fold').textContent = folded ? '一覧を開く' : '一覧を閉じる';
+    el('fold').setAttribute('aria-expanded', String(!folded));
+    bar.setAttribute('aria-valuemin', folded ? 0 : min);
+    bar.setAttribute('aria-valuemax', max());
+    bar.setAttribute('aria-valuenow', width);
+    bar.setAttribute('aria-valuetext', folded ? '閉じています' : width + 'ピクセル');
+  }
+  function save(value) {
+    preferred = value === null ? null : clamp(value);
+    folded = false;
+    draw();
+    try {
+      if (preferred === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(preferred));
+    } catch { /* この画面だけに反映 */ }
+  }
+  const toggle = () => { folded = !folded; draw(); };
+  el('fold').onclick = toggle;
+  bar.onclick = () => { if (folded) toggle(); };
+  el('resetWidth').onclick = bar.ondblclick = () => save(null);
+  bar.onkeydown = event => {
+    if (drag || event.altKey || event.ctrlKey || event.metaKey) return;
+    const width = Number(bar.getAttribute('aria-valuenow'));
+    const actions = {
+      ArrowLeft: () => save(width - 16), ArrowRight: () => save(width + 16),
+      Home: () => save(min), End: () => save(max()), Enter: toggle,
+    };
+    if (!Object.hasOwn(actions, event.key)) return;
+    event.preventDefault();
+    actions[event.key]();
+  };
+  bar.onpointerdown = event => {
+    if (event.button !== 0 || drag || folded) return;
+    bar.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, width: el('library').offsetWidth };
+  };
+  bar.onpointermove = event => {
+    if (drag?.id === event.pointerId) draw(drag.width + event.clientX - drag.x);
+  };
+  bar.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    const { width, x } = drag;
+    drag = null;
+    if (bar.offsetWidth && x !== event.clientX) save(width + event.clientX - x);
+    else draw();
+  };
+  bar.onlostpointercapture = () => { drag = null; draw(); };
+  window.addEventListener('resize', () => { drag = null; draw(); });
+  draw();
+}
+
 function connect() {
+  connectPanels();
   connectAmbient();
   el('clearSearch').onclick = clearSearch;
   el('search').onkeydown = (event) => {
