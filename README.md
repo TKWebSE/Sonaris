@@ -1,8 +1,16 @@
-# Spoootify 0.3.0
+# Sonaris 0.3.0
 
-自分のMP3を端末で聴くための試作プレイヤーです。手持ちのMP3を選んでください。
+<img src="sonaris-192.png" width="96" alt="Sonarisの正式アイコン。濃紺のタイルに波形と再生マーク">
+
+自分のMP3を端末で聴くためのプレイヤーです。旧称は Spoootify です。Windows 用の [Sonaris.ico](Sonaris.ico) は16〜256pxの7サイズを含みます。
+
+### 旧版からの更新
+
+同じブラウザ・プロファイル・アドレスで開いてください。曲と譜面の IndexedDB、設定の保存キー、スマホ版のアプリIDと保存先は変更していません。サイトデータの削除やアンインストールは不要です。単体HTMLはファイル名や場所が変わると以前の保存内容が見えなくなることがあります。元ファイルと音源を残してください。
 
 ## Android と iOS
+
+名称とアイコンの変更はWeb版のみです。ネイティブ版の表示名は Spoootify のままです。下のスマホ画像はブラウザ版です。Android・iOS のネイティブ実画面は未撮影です。各OSでビルド後、ホーム画面とライブラリ上部の表示を確認してください。
 
 Node.js 24.3 以上の24系でリポジトリ直下から実行します。Windowsでは短いパスへの展開を推奨します。Windowsのパス長制限によりCMakeやNinjaが長いファイル名で失敗する場合があります。
 
@@ -37,12 +45,12 @@ expo-audio 57.0.5 の単曲プレイヤーでは、初回再生時にロック�
 
 背景の光は「背景を止める」で静止し、選択はこのブラウザに保存されます。端末の「動きを減らす」設定が有効な場合と、別のタブを開いている間は背景を止めます。再生位置や音量の操作はすぐに音声に反映されます。
 
-![深緑のPCブラウザ版で検索語と1曲の結果、歌詞パネル、再生バーを表示](docs/images/emerald-pc.jpg)
+![深緑のPCブラウザ版で検索語と1曲の結果、歌詞パネル、再生バーを表示](docs/images/sonaris-pc.jpg)
 
-<img src="docs/images/emerald-phone.jpg" width="390" alt="スマホブラウザの静止背景と0曲の案内、検索解除、再生バー">
+<img src="docs/images/sonaris-phone.jpg" width="390" alt="スマホブラウザの静止背景と0曲の案内、検索解除、再生バー">
 
 <details>
-<summary>変更前の同じ検索画面と比較する</summary>
+<summary>旧称時代の検索画面と比較する</summary>
 
 ![変更前のPCブラウザで検索結果が1曲の画面](docs/images/search-pc.jpg)
 
@@ -76,7 +84,8 @@ expo-audio 57.0.5 の単曲プレイヤーでは、初回再生時にロック�
 
 ### 同じ自宅Wi-FiでiPhoneから試す
 
-1. Windows PCでNode.jsを使います。ZIPを使う場合は展開し、Spoootify.html、phone.cjs、phone.cmd を同じフォルダに置きます。ソースから準備する場合は `node scripts/portable.js scripts/Spoootify.html` を実行します。ZIPは PowerShell で `Compress-Archive -Path scripts/Spoootify.html,scripts/phone.cjs,scripts/phone.cmd -DestinationPath Spoootify.zip` として作成できます。
+1. Windows PCでNode.jsを使います。ZIPを使う場合は展開し、Sonaris.html、phone.cjs、phone.cmd を同じフォルダに置きます。ソースから準備する場合は `node scripts/portable.js scripts/Sonaris.html` を実行します。ZIPは PowerShell で `Compress-Archive -Path scripts/Sonaris.html,scripts/phone.cjs,scripts/phone.cmd -DestinationPath Sonaris.zip` として作成できます。
+   旧ファイル名の `Spoootify.html` も利用できます。両方ある場合は `Sonaris.html` を優先します。
 2. PCとiPhoneを信頼できる同じ自宅Wi-Fiに接続して、PCで phone.cmd を起動します。
 3. 表示されたURLをiPhoneのSafariに入力します。ファイルを選ぶときはiPhoneの「ファイル」からMP3を選びます。PCから配信するのはプレイヤーのHTMLだけです。
 4. 終了時はPC側で Ctrl+C を押します。URLは起動ごとに変わります。外部へのポート公開は不要です。ブラウザ版のバックグラウンド動作はOS・ブラウザに依存します。

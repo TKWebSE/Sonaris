@@ -54,7 +54,7 @@ app.className = 'app';
 app.dataset.view = 'library';
 app.innerHTML = `
 <header class="top">
-  <h1 class="logo">Spoootify</h1>
+  <h1 class="logo"><img src="./sonaris-64.png" width="32" height="32" alt="">Sonaris</h1>
   <button type="button" id="ambient" aria-label="背景の動き" aria-pressed="false"></button>
   ${addButton()}
 </header>
@@ -364,7 +364,7 @@ let removing = null;
 function askRemove(track) {
   removing = track.id;
   el('removeText').textContent =
-    `「${track.title}」と登録した歌詞・コード・TAB譜を、この端末のSpoootifyから消します。元のMP3ファイルは消えません。`;
+    `「${track.title}」と登録した歌詞・コード・TAB譜を、この端末のSonarisから消します。元のMP3ファイルは消えません。`;
   el('remove').showModal();
 }
 
@@ -444,7 +444,7 @@ async function choose(id, play = true, time = 0) {
   drawList();
   const track = current();
   if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined')
-    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: 'Spoootify' });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: 'Sonaris' });
   if (play) start();
   saveSettings();
   prepareNext();

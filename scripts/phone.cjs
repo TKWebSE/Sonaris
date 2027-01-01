@@ -3,8 +3,10 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { networkInterfaces } = require('node:os');
 const path = require('node:path');
-const html = require('node:fs').readFileSync(
-  path.join(__dirname, 'Spoootify.html'),
+const fs = require('node:fs');
+const player = path.join(__dirname, 'Sonaris.html');
+const html = fs.readFileSync(
+  fs.existsSync(player) ? player : path.join(__dirname, 'Spoootify.html'),
 );
 const url = '/' + randomBytes(10).toString('hex');
 const addresses = Object.values(networkInterfaces())

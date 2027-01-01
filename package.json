@@ -2,7 +2,7 @@
   "name": "spoootify",
   "version": "0.3.0",
   "private": true,
-  "description": "Spoootify UI scaffold (PC / smartphone browser). No runtime dependencies.",
+  "description": "Sonaris UI scaffold (PC / smartphone browser). No runtime dependencies.",
   "type": "module",
   "engines": {
     "node": ">=20"

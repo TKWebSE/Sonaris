@@ -93,15 +93,10 @@ body::after {
   color: var(--text);
 }
 #ambient:disabled { cursor: default; }
-.logo::before {
-  content: '';
-  display: inline-block;
-  width: 22px;
-  height: 22px;
-  margin-right: 9px;
-  vertical-align: -4px;
-  border-radius: 50%;
-  background: repeating-radial-gradient(circle, var(--cyan) 0 2px, transparent 2px 4px);
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
 }
 h1,
 h2,
