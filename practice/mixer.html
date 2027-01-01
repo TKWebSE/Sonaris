@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonaris · パート練習</title>
+<style>
+*{box-sizing:border-box}
+body{background:radial-gradient(ellipse at top left,#104039,#061815 65%);min-height:100vh;color:#effffb;
+font:16px/1.6 system-ui,sans-serif;margin:0;padding:clamp(12px,4vw,52px)}
+main{max-width:800px;margin:auto}
+h1{font-size:26px;margin:8px 0}
+small,output{color:#7ff4cd;letter-spacing:.08em}
+p{color:#bfdbd4;margin:8px 0 20px}
+#mix,section{padding:16px;background:#0b2824;border:1px solid #30514a;border-radius:20px;margin:12px 0}
+.row{display:grid;grid-template-columns:1fr 1fr auto auto;align-items:center;gap:10px;padding:12px 0}
+.row+.row{border-top:1px solid #36544e}
+button,label.pick,input{font:inherit;cursor:pointer;min-width:0;min-height:44px;accent-color:#53deb2}
+input{width:100%}
+input[type=text],button,label.pick{border-radius:12px;background:#163832;border:1px solid #40615a;color:inherit;padding:8px 12px}
+button[aria-pressed=true],label.pick,#play{background:#75f0c9;color:#06261c;font-weight:700}
+button:disabled{opacity:.5}
+label.pick{display:inline-block;position:relative}
+.pick input{position:absolute;inset:0;opacity:0}
+:focus-visible,.pick:focus-within{outline:3px solid #b2ffe6;outline-offset:3px}
+output{display:block;margin-top:10px}
+@media(max-width:580px){.row{grid-template-columns:1fr auto auto}.row input[type=range]{grid-area:2/1/3/4}}
+</style></head>
+<body><main>
+<small>SONARIS　/　LOCAL</small><h1>パート練習</h1>
+<p>同じ処理で作ったWAVをまとめて選択してください。音はこの端末だけで再生します。</p>
+<label class="pick">WAVを選択<input type="file" id="files" multiple accept=".wav" aria-label="パートのWAVを選択"></label>
+<output id="status" role="status">2〜8ファイル、合計110 MiBまで</output>
+<section><button id="play" disabled>再生</button> <span id="clock">0:00</span>
+<input type="range" value="0" min="0" max="1" step=".01" id="seek" aria-label="再生位置" disabled></section>
+<div id="mix" hidden></div>
+<p>名前は直接編集できます。音量・名前はこの画面だけに反映されます。推定結果には他の音も混ざります。</p>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const play = byId('play'), seek = byId('seek'), files = byId('files'), statusLine = byId('status');
+const labels = {harmonic:'持続音',percussive:'打撃音',residual:'未判定',vocals:'ボーカル',bass:'ベース',guitar:'ギター',drums:'ドラム',piano:'ピアノ',other:'その他'};
+let context, parts=[], position=0, startAt=null, duration=0;
+const now = () => startAt === null ? position : position + Math.max(0, context.currentTime - startAt);
+function stop(at=now()){
+  for (const part of parts) {
+    if (part.source) { part.source.stop(); part.source.disconnect(); part.source=null; }
+  }
+  position=at;
+  startAt=null;
+  play.textContent='再生';
+}
+function start(){
+  if(position>=duration)position=0;
+  startAt=context.currentTime+.06;
+  for (const part of parts) {
+    const source=context.createBufferSource();
+    source.buffer=part.buffer;
+    source.connect(part.gain);
+    source.start(startAt,position);
+    part.source=source;
+  }
+  play.textContent='一時停止';
+}
+function jump(value){
+  const playing=startAt!==null;
+  stop(value);
+  if(playing && position<duration)start();
+}
+function gains(){
+  const anySolo=parts.some(p=>p.solo);
+  for(const p of parts)p.gain.gain.setTargetAtTime(p.mute || (anySolo&&!p.solo) ? 0 : p.volume,context.currentTime,.008);
+}
+function draw(){
+  const mix=byId('mix');
+  mix.replaceChildren();
+  for(const part of parts){
+    const row=document.createElement('div');
+    row.className='row';
+    const name=document.createElement('input'),volume=document.createElement('input');
+    name.type='text'; name.value=part.name;name.setAttribute('aria-label',part.name+'の表示名');
+    volume.type='range';volume.min=0;volume.max=1;volume.step=.01;volume.value=part.volume;
+    volume.oninput=()=>{part.volume=Number(volume.value);gains()};
+    row.append(name,volume);
+    const controls=[];
+    for(const [key,label] of [['solo','ソロ'],['mute','消音']]){
+      const button=document.createElement('button');
+      button.textContent=label;
+      button.setAttribute('aria-pressed','false');
+      button.onclick=()=>{part[key]=!part[key];button.setAttribute('aria-pressed',String(part[key]));gains()};
+      controls.push(button);row.append(button);
+    }
+    name.oninput=()=>[volume,...controls].forEach((el,i)=>el.setAttribute('aria-label',(name.value||part.name)+'の'+['音量','ソロ','消音'][i]));
+    name.oninput();
+    mix.append(row);
+  }
+  mix.hidden=false;
+}
+files.onchange=async()=>{
+  const items=[...files.files];
+  files.value='';
+  if(!items.length)return;
+  if(items.length<2||items.length>8||items.reduce((n,f)=>n+f.size,0)>110*1024**2){
+    statusLine.textContent='2〜8個、合計110 MiB以内で選択してください。';return;
+  }
+  files.disabled=true;
+  try{
+    context??=new AudioContext({sampleRate:44100});
+    const next=[];
+    for(const file of items){
+      statusLine.textContent='読み込み中 '+(next.length+1)+' / '+items.length;
+      const bytes=await file.arrayBuffer();
+      const head=new DataView(bytes);
+      if(head.getUint32(0)!==0x52494646||head.getUint32(8)!==0x57415645||head.getUint16(20,true)!==1||
+         head.getUint16(22,true)!==2||head.getUint32(24,true)!==44100||head.getUint16(34,true)!==16)throw Error();
+      const buffer=await context.decodeAudioData(bytes);
+      if(!buffer.length || (next.length && buffer.length!==next[0].buffer.length))throw Error();
+      const id=file.name.replace(/\.wav$/i,'');
+      next.push({buffer,name:Object.hasOwn(labels,id)?labels[id]:id,gain:context.createGain(),volume:.7});
+    }
+    stop(0);
+    parts.forEach(p=>p.gain.disconnect());
+    parts=next;
+    duration=parts[0].buffer.duration;
+    parts.forEach(p=>{p.gain.gain.value=p.volume;p.gain.connect(context.destination)});
+    play.disabled=seek.disabled=false;seek.max=duration;
+    draw();
+    statusLine.textContent=parts.length+'パート　同期再生できます';
+  }catch{statusLine.textContent='同じ長さの44.1kHz・16bitステレオPCM WAVを選んでください。'}
+  finally{files.disabled=false}
+};
+play.onclick=async()=>{await context.resume();if(startAt===null)start();else stop()};
+seek.oninput=()=>jump(Number(seek.value));
+document.onkeydown=e=>{
+  if(!parts.length||e.target.closest('input')||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^\d$/.test(e.key))return;
+  e.preventDefault();jump(duration*Number(e.key)/10);
+};
+function tick(){
+  if(startAt!==null&&now()>=duration)stop(0);
+  const t=now();
+  seek.value=t;
+  byId('clock').textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+  requestAnimationFrame(tick);
+}
+tick();
+</script></body></html>

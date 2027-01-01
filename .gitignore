@@ -6,3 +6,4 @@ Sonaris.html
 /hosting/.build-*/
 /hosting/.wrangler/
 /hosting/.dev.vars*
+__pycache__/
