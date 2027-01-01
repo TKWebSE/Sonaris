@@ -50,7 +50,7 @@ export function createServer() {
 
       const body = await readFile(filePath);
       const type = MIME[path.extname(filePath)] ?? "application/octet-stream";
-      res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+      res.writeHead(200, { "X-Local-App": "tkwebse-1471777477", "Content-Type": type, "Cache-Control": "no-store" });
       res.end(body);
     } catch {
       // ファイルが存在しない場合など。

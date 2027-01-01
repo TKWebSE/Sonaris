@@ -57,7 +57,6 @@ app.innerHTML = `
   <h1 class="logo"><img src="./sonaris-64.png" width="32" height="32" alt="">Sonaris</h1>
   <button type="button" id="ambient" aria-label="背景の動き" aria-pressed="false"></button>
   <button type="button" id="fold" aria-controls="library">一覧を閉じる</button>
-  <button type="button" id="resetWidth">幅を戻す</button>
   ${addButton()}
 </header>
 <main>
@@ -152,6 +151,13 @@ app.innerHTML = `
   <p id="capacityNote"></p>
   <div class="actions"><button value="cancel" class="primary">閉じる</button></div>
 </form></dialog>`;
+
+if (document.querySelector('meta[name="private-host"]')) {
+  const hint = document.createElement('p');
+  hint.className = 'notice';
+  hint.textContent = 'この端末・このアドレス専用の一覧です。PCの曲は同期されません。端末内のMP3を選んでください。';
+  document.querySelector('.library').prepend(hint);
+}
 
 const el = (id) => document.getElementById(id);
 const audio = app.querySelector('audio');
@@ -972,7 +978,7 @@ function connectPanels() {
   const toggle = () => { folded = !folded; draw(); };
   el('fold').onclick = toggle;
   bar.onclick = () => { if (folded) toggle(); };
-  el('resetWidth').onclick = bar.ondblclick = () => save(null);
+  bar.ondblclick = () => save(null);
   bar.onkeydown = event => {
     if (drag || event.altKey || event.ctrlKey || event.metaKey) return;
     const width = Number(bar.getAttribute('aria-valuenow'));
