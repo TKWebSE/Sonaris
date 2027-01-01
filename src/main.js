@@ -55,7 +55,6 @@ app.dataset.view = 'library';
 app.innerHTML = `
 <header class="top">
   <h1 class="logo">Spoootify</h1>
-  <label class="search">${icon('search')}<input type="search" id="search" placeholder="曲を検索" aria-label="曲を検索"></label>
   ${addButton()}
 </header>
 <main>
@@ -70,6 +69,12 @@ app.innerHTML = `
       </button>
     </div>
     <p id="notice" class="notice" role="status"></p>
+    <div class="search" role="search">
+      ${icon('search')}
+      <input type="search" id="search" placeholder="曲を検索" aria-label="曲を検索" aria-controls="list">
+      <button id="clearSearch" type="button" aria-label="検索をクリア" hidden>×</button>
+    </div>
+    <div id="searchSummary" role="status"></div>
     <ul id="list"></ul>
   </section>
   <section class="stage glass" aria-label="再生中の曲">
@@ -244,6 +249,11 @@ function drawList() {
     );
     return row;
   });
+  const query = el('search').value.trim();
+  el('clearSearch').hidden = !el('search').value;
+  el('searchSummary').textContent = query
+    ? `検索中「${query}」 · ${rows.length}曲`
+    : '';
   if (!rows.length) {
     const empty = document.createElement('li');
     empty.className = 'empty';
@@ -252,6 +262,13 @@ function drawList() {
       : settings.liked && !el('search').value.trim()
         ? 'お気に入りはまだありません。曲の♡を押すと、ここに並びます。'
         : '該当する曲がありません。';
+    if (tracks.length && query) {
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.textContent = '検索を解除';
+      reset.onclick = clearSearch;
+      empty.append(reset);
+    }
     rows.push(empty);
   }
   el('list').replaceChildren(...rows);
@@ -733,7 +750,20 @@ function drawModes() {
   el('repeat').querySelector('b').textContent = settings.repeat === 'one' ? '1' : '';
 }
 
+function clearSearch() {
+  el('search').value = '';
+  drawList();
+  el('search').focus();
+}
+
 function connect() {
+  el('clearSearch').onclick = clearSearch;
+  el('search').onkeydown = (event) => {
+    if (event.key === 'Escape' && !event.isComposing) {
+      event.preventDefault();
+      clearSearch();
+    }
+  };
   for (const button of all('[data-add]')) button.onclick = () => el('picker').click();
   el('picker').onchange = async () => {
     const files = [...el('picker').files];
