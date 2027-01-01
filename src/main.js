@@ -4,7 +4,7 @@ import { decodeText, lineAt, parseChords, parseLyrics } from './sheets.js';
 
 const GB = 1e9;
 const SETTINGS = 'spoootify';
-const REPEAT = { off: 'リピートなし', all: '全曲リピート', one: '1曲リピート' };
+const REPEAT = { off: 'リピート再生（オフ）', all: 'リピート再生（全曲）', one: 'リピート再生（1曲）' };
 const MODES = {
   lyrics: {
     name: '歌詞',
@@ -54,12 +54,14 @@ app.className = 'app';
 app.dataset.view = 'library';
 app.innerHTML = `
 <header class="top">
-  <h1 class="logo">Spoootify</h1>
+  <h1 class="logo"><img src="./sonaris-64.png" width="32" height="32" alt="">Sonaris</h1>
   <button type="button" id="ambient" aria-label="背景の動き" aria-pressed="false"></button>
+  <button type="button" id="fold" aria-controls="library">一覧を閉じる</button>
+  <button type="button" id="resetWidth">幅を戻す</button>
   ${addButton()}
 </header>
 <main>
-  <section class="library glass" aria-label="ライブラリ">
+  <section id="library" class="library glass" aria-label="ライブラリ">
     <div class="bar">
       <div class="chips" role="group" aria-label="表示する曲">
         <button type="button" id="filterAll" aria-pressed="true">すべて</button>
@@ -78,10 +80,13 @@ app.innerHTML = `
     <div id="searchSummary" role="status"></div>
     <ul id="list"></ul>
   </section>
+  <div id="splitter" role="separator" tabindex="0" aria-orientation="vertical"
+    aria-controls="library" aria-label="曲一覧の幅" title="ドラッグ・左右キーで幅を変更、Enterで開閉、ダブルクリックで初期幅"></div>
   <section class="stage glass" aria-label="再生中の曲">
     <div class="now">
-      <div class="art" id="art" aria-hidden="true"></div>
-      <div class="names"><p id="status" aria-live="polite">曲を選んでください</p><h2 id="title">好きな曲を聴こう</h2><p id="note">この端末のMP3だけを再生します</p></div>
+      <button type="button" class="art" id="art" aria-label="ジャケット画像を選択" title="ジャケット画像を選択" disabled></button>
+      <div class="names"><p id="status" aria-live="polite">曲を選んでください</p><h2 id="title">好きな曲を聴こう</h2><p id="note">この端末のMP3だけを再生します</p>
+        <button type="button" id="clearCover" hidden>画像を外す</button></div>
     </div>
     <div class="tabs" role="tablist" aria-label="練習用の表示">
       ${Object.entries(MODES)
@@ -102,10 +107,10 @@ app.innerHTML = `
   </section>
 </main>
 <footer class="dock glass" aria-label="プレイヤー">
-  <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" disabled><time id="duration">0:00</time></div>
+  <div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="再生位置" title="数字キー・テンキーで移動（0で先頭、1〜9で10〜90%）" disabled><time id="duration">0:00</time></div>
   <button type="button" class="mini" id="mini" aria-label="再生中の曲と譜面を開く"><span class="art" id="miniArt" aria-hidden="true"></span><span id="miniTitle">曲が選ばれていません</span></button>
   <div class="controls">
-    <button type="button" id="shuffle" class="round" aria-label="シャッフル" aria-pressed="false">${icon('shuffle')}</button>
+    <button type="button" id="shuffle" class="round" aria-label="シャッフル再生（オフ）" aria-pressed="false">${icon('shuffle')}</button>
     <button type="button" id="prev" class="round" aria-label="前の曲">${icon('previous')}</button>
     <button type="button" id="play" class="round play" aria-label="再生">${icon('play')}</button>
     <button type="button" id="next" class="round" aria-label="次の曲">${icon('next')}</button>
@@ -123,6 +128,13 @@ app.innerHTML = `
 <input id="picker" hidden multiple type="file" accept=".mp3,audio/mpeg">
 <input id="sheetPicker" hidden type="file">
 <audio preload="metadata"></audio>
+<input id="coverPicker" hidden type="file" accept="image/png,image/jpeg,image/webp">
+<dialog id="coverDialog" class="glass" aria-labelledby="coverTitle">
+  <h2 id="coverTitle"></h2><p id="coverSong"></p>
+  <img id="coverPreview" alt="ジャケットのプレビュー" hidden>
+  <p id="coverHint"></p><p id="coverError" role="alert"></p>
+  <div class="actions"><button id="coverCancel">やめる</button><button class="primary" id="coverSave">保存</button></div>
+</dialog>
 <dialog id="editor" class="glass" aria-labelledby="editorTitle"><form method="dialog">
   <h2 id="editorTitle"></h2><p id="editorHint"></p>
   <textarea id="text" rows="12" spellcheck="false" aria-label="本文"></textarea>
@@ -235,6 +247,7 @@ function drawList() {
     song.className = 'song';
     if (track.id === currentId) song.setAttribute('aria-current', 'true');
     art.className = 'art';
+    paintCover(art, track.cover);
     art.style.setProperty('--hue', hue(track.id));
     art.setAttribute('aria-hidden', 'true');
     title.textContent = track.title;
@@ -283,9 +296,9 @@ function drawList() {
 
 async function toggleLike(id) {
   const track = tracks.find((item) => item.id === id);
-  const changed = { ...track, liked: !track.liked };
+  let changed;
   try {
-    await library.update(changed);
+    changed = await library.update(id, { liked: !track.liked });
   } catch {
     return notify('お気に入りを保存できませんでした。');
   }
@@ -364,7 +377,7 @@ let removing = null;
 function askRemove(track) {
   removing = track.id;
   el('removeText').textContent =
-    `「${track.title}」と登録した歌詞・コード・TAB譜を、この端末のSpoootifyから消します。元のMP3ファイルは消えません。`;
+    `「${track.title}」と登録した歌詞・コード・TAB譜を、この端末のSonarisから消します。元のMP3ファイルは消えません。`;
   el('remove').showModal();
 }
 
@@ -402,6 +415,111 @@ function unload() {
   saveSettings();
 }
 
+function paintCover(node, cover) {
+  node.style.backgroundImage = typeof cover === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(cover) ? 'url("' + cover + '")' : '';
+}
+
+function drawCover() {
+  const track = current();
+  el('art').disabled = !track;
+  el('clearCover').hidden = !track?.cover;
+  paintCover(el('art'), track?.cover);
+  paintCover(el('miniArt'), track?.cover);
+}
+
+async function prepareCover(file) {
+  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error();
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const tag = String.fromCharCode(...bytes);
+  const valid = (file.type === 'image/jpeg' && tag.startsWith('\xff\xd8\xff')) ||
+    (file.type === 'image/png' && tag.startsWith('\x89PNG\r\n\x1a\n')) ||
+    (file.type === 'image/webp' && tag.startsWith('RIFF') && tag.slice(8) === 'WEBP');
+  if (!valid) throw new Error();
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+    });
+    const { naturalWidth: w, naturalHeight: h } = image;
+    if (!w || !h || w * h > 16000000 || Math.max(w, h) > 8192) throw new Error();
+    const side = Math.min(w, h);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.min(side, 384);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#07201a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    const result = canvas.toDataURL('image/jpeg', 0.88);
+    if (!result.startsWith('data:image/jpeg;base64,')) throw new Error();
+    return result;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function connectCovers() {
+  const picker = el('coverPicker');
+  const dialog = el('coverDialog');
+  const save = el('coverSave');
+  const cancel = el('coverCancel');
+  let selected;
+  let busy = false;
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => el('coverPreview').removeAttribute('src');
+  el('art').onclick = () => {
+    selected = current();
+    if (selected) picker.click();
+  };
+  picker.onchange = () => {
+    const [file] = picker.files;
+    const track = selected;
+    picker.value = '';
+    if (!file || !track) return;
+    edit(track, file);
+  };
+  el('clearCover').onclick = () => edit(current(), null);
+
+  async function edit(track, file) {
+    const preview = el('coverPreview');
+    el('coverTitle').textContent = file ? 'ジャケットを変更' : 'ジャケットを外しますか？';
+    el('coverSong').textContent = track.title;
+    el('coverHint').textContent = file ? 'ご自身の画像か使用許可のある画像だけを保存してください。' : 'この曲の表示を元の模様に戻します。元の画像ファイルは残ります。';
+    el('coverError').textContent = '';
+    save.textContent = file ? '保存' : '外す';
+    save.disabled = preview.hidden = true;
+    dialog.showModal();
+    let cover = null;
+    const commit = async () => {
+      busy = save.disabled = cancel.disabled = true;
+      try {
+        const changed = await library.update(track.id, { cover });
+        tracks = tracks.map(item => item.id === track.id ? changed : item);
+        drawCover();
+        drawList();
+        dialog.close();
+      } catch {
+        el('coverError').textContent = '保存できませんでした。空き容量を確認してください。';
+      } finally {
+        busy = save.disabled = cancel.disabled = false;
+      }
+    };
+    save.onclick = commit;
+    try {
+      if (file) cover = await prepareCover(file);
+      if (!dialog.open || save.onclick !== commit) return;
+      preview.src = cover || track.cover;
+      save.disabled = preview.hidden = false;
+    } catch {
+      if (dialog.open && save.onclick === commit)
+        el('coverError').textContent = '画像を読み込めません。PNG・JPEG・WebP、5 MiB以下、1600万画素以下、各辺8192px以下の画像を選んでください。';
+    }
+  }
+}
+
 function showTrack() {
   const track = current();
   el('title').textContent = track?.title ?? '好きな曲を聴こう';
@@ -409,6 +527,7 @@ function showTrack() {
   el('note').textContent = track
     ? formatSize(track.size)
     : 'この端末のMP3だけを再生します';
+  drawCover();
   for (const id of ['art', 'miniArt'])
     el(id).style.setProperty('--hue', track ? hue(track.id) : 228);
   el('seek').disabled = true;
@@ -419,6 +538,7 @@ function showTrack() {
 
 async function choose(id, play = true, time = 0) {
   const turn = ++loading;
+  el('seek').disabled = true;
   const ready = upcoming?.id === id ? upcoming.blob : null;
   currentId = id;
   resumeAt = time;
@@ -444,7 +564,7 @@ async function choose(id, play = true, time = 0) {
   drawList();
   const track = current();
   if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined')
-    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: 'Spoootify' });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: 'Sonaris' });
   if (play) start();
   saveSettings();
   prepareNext();
@@ -519,6 +639,19 @@ function showPlaying() {
   el('play').innerHTML = icon(playing ? 'pause' : 'play');
   el('play').setAttribute('aria-label', playing ? '一時停止' : '再生');
   app.classList.toggle('playing', playing);
+}
+
+function seekByDigit(event) {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 ||
+      event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !/^[0-9]$/.test(event.key)) return;
+  const target = event.target;
+  if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]') ||
+      document.querySelector('dialog[open]')) return;
+  const length = audio.duration;
+  if (!currentId || el('seek').disabled || audio.error || audio.readyState < 1 ||
+      !Number.isFinite(length) || length <= 0) return;
+  event.preventDefault();
+  seekTo(length * (Number(event.key) / 10));
 }
 
 function seekTo(time) {
@@ -745,7 +878,27 @@ function show(view) {
   }
 }
 
+function connectModeTips() {
+  const buttons = [el('shuffle'), el('repeat')];
+  function showOnly(active) {
+    for (const button of buttons) button.classList.toggle('dismissed', button !== active);
+  }
+  for (const button of buttons) {
+    button.onpointerenter = event => {
+      if (event.pointerType !== 'mouse') return;
+      showOnly(button);
+      button.classList.add('mouse-over');
+    };
+    button.onpointerleave = () => button.classList.remove('mouse-over');
+    button.onfocus = () => showOnly(button);
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') showOnly(null);
+  });
+}
+
 function drawModes() {
+  el('shuffle').setAttribute('aria-label', settings.random ? 'シャッフル再生（オン）' : 'シャッフル再生（オフ）');
   el('shuffle').setAttribute('aria-pressed', String(settings.random));
   el('repeat').setAttribute('aria-pressed', String(settings.repeat !== 'off'));
   el('repeat').setAttribute('aria-label', REPEAT[settings.repeat]);
@@ -779,7 +932,82 @@ function connectAmbient() {
   sync();
 }
 
+function connectPanels() {
+  const bar = el('splitter');
+  const main = bar.parentElement;
+  const key = 'sonaris.libraryWidth';
+  const min = 320;
+  let preferred = null;
+  let folded = false;
+  let drag = null;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (Number.isSafeInteger(saved) && saved >= min) preferred = saved;
+  } catch { /* 保存禁止でも操作できる */ }
+
+  const available = () => main.clientWidth - bar.offsetWidth;
+  const max = () => available() - 420;
+  const clamp = value => Math.min(max(), Math.max(min, Math.round(value)));
+  function draw(value = preferred) {
+    if (!bar.offsetWidth) return;
+    const width = folded ? 0 : clamp(value ?? available() * 5 / 11);
+    main.style.setProperty('--library-width', width + 'px');
+    main.classList.toggle('folded', folded);
+    el('fold').textContent = folded ? '一覧を開く' : '一覧を閉じる';
+    el('fold').setAttribute('aria-expanded', String(!folded));
+    bar.setAttribute('aria-valuemin', folded ? 0 : min);
+    bar.setAttribute('aria-valuemax', max());
+    bar.setAttribute('aria-valuenow', width);
+    bar.setAttribute('aria-valuetext', folded ? '閉じています' : width + 'ピクセル');
+  }
+  function save(value) {
+    preferred = value === null ? null : clamp(value);
+    folded = false;
+    draw();
+    try {
+      if (preferred === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(preferred));
+    } catch { /* この画面だけに反映 */ }
+  }
+  const toggle = () => { folded = !folded; draw(); };
+  el('fold').onclick = toggle;
+  bar.onclick = () => { if (folded) toggle(); };
+  el('resetWidth').onclick = bar.ondblclick = () => save(null);
+  bar.onkeydown = event => {
+    if (drag || event.altKey || event.ctrlKey || event.metaKey) return;
+    const width = Number(bar.getAttribute('aria-valuenow'));
+    const actions = {
+      ArrowLeft: () => save(width - 16), ArrowRight: () => save(width + 16),
+      Home: () => save(min), End: () => save(max()), Enter: toggle,
+    };
+    if (!Object.hasOwn(actions, event.key)) return;
+    event.preventDefault();
+    actions[event.key]();
+  };
+  bar.onpointerdown = event => {
+    if (event.button !== 0 || drag || folded) return;
+    bar.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, width: el('library').offsetWidth };
+  };
+  bar.onpointermove = event => {
+    if (drag?.id === event.pointerId) draw(drag.width + event.clientX - drag.x);
+  };
+  bar.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    const { width, x } = drag;
+    drag = null;
+    if (bar.offsetWidth && x !== event.clientX) save(width + event.clientX - x);
+    else draw();
+  };
+  bar.onlostpointercapture = () => { drag = null; draw(); };
+  window.addEventListener('resize', () => { drag = null; draw(); });
+  draw();
+}
+
 function connect() {
+  connectCovers();
+  connectPanels();
+  connectModeTips();
   connectAmbient();
   el('clearSearch').onclick = clearSearch;
   el('search').onkeydown = (event) => {
@@ -796,7 +1024,7 @@ function connect() {
   };
   el('search').oninput = drawList;
   el('filterAll').onclick = () => filterLiked(false);
-  el('filterLiked').onclick = () => filterLiked(true);
+  el('filterLiked').onclick = () => filterLiked(!settings.liked);
   el('play').onclick = () => {
     if (!currentId) return step(1);
     if (audio.paused) start();
@@ -804,6 +1032,8 @@ function connect() {
   };
   el('prev').onclick = () => step(-1);
   el('next').onclick = () => step(1);
+  el('seek').setAttribute('aria-description', el('seek').title);
+  document.addEventListener('keydown', seekByDigit);
   el('seek').oninput = () => seekTo(Number(el('seek').value));
   el('shuffle').onclick = () => {
     settings.random = !settings.random;

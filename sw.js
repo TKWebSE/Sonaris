@@ -1,11 +1,13 @@
 // 画面の部品だけを保存し、サーバーが止まっていても開けるようにする。
 // 音源は扱わない（IndexedDB にあり、この処理を通らない）。
-const CACHE = 'spoootify-0.3.0-emerald';
+const CACHE = 'spoootify-0.3.0-emerald-v3-covers';
 const FILES = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './icon.svg',
+  './sonaris-64.png',
+  './sonaris-192.png',
+  './sonaris-512.png',
   './src/player.css',
   // 検索欄を一覧へ移動した版もオフライン用に更新
   './src/main.js',

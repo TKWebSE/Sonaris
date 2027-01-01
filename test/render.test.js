@@ -16,7 +16,7 @@ test("サンプルデータで初期画面の主要要素が描画される", ()
   const html = renderApp(sampleLibrary);
 
   assert.match(html, /data-testid="app-root"/);
-  assert.match(html, /<h1 class="logo">Spoootify<\/h1>/);
+  assert.match(html, /<h1 class="logo">Sonaris<\/h1>/);
   for (const item of NAV_ITEMS) {
     assert.ok(html.includes(`>${item.label}</a>`), `ナビ項目 ${item.label} がない`);
   }

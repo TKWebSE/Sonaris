@@ -17,7 +17,7 @@ export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 
 // 配信を許可するパス。ルート直下の画面用ファイルと src/ 以下だけに絞り、
 // .git や scripts などは返さない。
-const ALLOWED = [/^\/(?:index\.html|sw\.js|manifest\.webmanifest|icon\.svg)$/, /^\/src\/[\w./-]+$/];
+const ALLOWED = [/^\/(?:index\.html|sw\.js|manifest\.webmanifest|icon\.svg|sonaris-(?:64|192|512)\.png)$/, /^\/src\/[\w./-]+$/];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -65,6 +65,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT || 5173);
   createServer().listen(port, host, () => {
-    console.log(`Spoootify UI: http://${host === "0.0.0.0" ? "<この PC の IP アドレス>" : host}:${port}/`);
+    console.log(`Sonaris UI: http://${host === "0.0.0.0" ? "<この PC の IP アドレス>" : host}:${port}/`);
   });
 }

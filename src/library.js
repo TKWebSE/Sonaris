@@ -42,8 +42,21 @@ function databaseLibrary(db) {
         store('tracks').add(track, track.id);
         store('audio').add(blob, track.id);
       }),
-    update: (track) =>
-      write(['tracks'], (store) => store('tracks').put(track, track.id)),
+    // 同じ書き込み処理の中で最新の曲を読み、変更した項目だけを反映する。
+    update: async (id, patch) => {
+      let changed;
+      await write(['tracks'], (store) => {
+        const tracks = store('tracks');
+        const read = tracks.get(id);
+        read.onsuccess = () => {
+          if (!read.result) return;
+          changed = { ...read.result, ...patch };
+          tracks.put(changed, id);
+        };
+      });
+      if (!changed) throw new Error('曲がありません');
+      return changed;
+    },
     saveSheets: (id, sheets) =>
       write(['sheets'], (store) => store('sheets').put(sheets, id)),
     remove: (id) =>
@@ -62,7 +75,12 @@ function memoryLibrary() {
       tracks.set(track.id, track);
       audio.set(track.id, blob);
     },
-    update: async (track) => void tracks.set(track.id, track),
+    update: async (id, patch) => {
+      if (!tracks.has(id)) throw new Error('曲がありません');
+      const changed = { ...tracks.get(id), ...patch };
+      tracks.set(id, changed);
+      return changed;
+    },
     saveSheets: async (id, value) => void sheets.set(id, value),
     remove: async (id) =>
       [tracks, audio, sheets].forEach((store) => store.delete(id)),
