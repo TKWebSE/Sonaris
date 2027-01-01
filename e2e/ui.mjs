@@ -92,8 +92,15 @@ await check('背景を止めても音声要素と再生を維持する', async (
   const state = () => page.evaluate(() =>
     getComputedStyle(document.body, '::after').animationPlayState);
   assert.equal(await state(), 'running');
+  const light = () => page.evaluate(() => getComputedStyle(document.body, '::after').transform);
+  const before = await light();
+  await page.waitForFunction(old => getComputedStyle(document.body, '::after').transform !== old, before);
   await page.press('#ambient', 'Enter');
   assert.equal(await state(), 'paused');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const stopped = await light();
+  await page.waitForTimeout(200);
+  assert.equal(await light(), stopped);
   await page.click('#ambient');
   assert.equal(await state(), 'running');
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -418,7 +425,8 @@ await check('曲一覧の幅を変更・開閉しても譜面と再生を維持'
   await page.setViewportSize({ width: 1280, height: 800 });
   await bar.press('Home');
   assert.equal(await width(), 320);
-  await page.click('#resetWidth');
+  assert.equal(await page.locator('#resetWidth').count(), 0);
+  await bar.dblclick();
   assert.equal(await width(), initial);
   await bar.press('ArrowLeft');
   assert.equal(await width(), initial - 16);
@@ -510,6 +518,10 @@ await check('削除は選んだ曲だけ。やめることもできる', async (
   assert.deepEqual(await titles(page), ['Night Drive（自作）', '<b>太字</b>']);
 });
 await desktop.close();
+await check("本人限定ホストの模擬認証・端末別保存・背景の実描画", async () => {
+  const { checkHosted } = await import("../hosting/browser.mjs");
+  await checkHosted(browser, songs);
+});
 
 const portable = path.join(mkdtempSync(path.join(tmpdir(), 'spoootify-')), 'Sonaris.html');
 execFileSync(process.execPath, ['scripts/portable.js', portable]);

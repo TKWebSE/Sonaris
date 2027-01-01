@@ -34,13 +34,14 @@ html:root {
   --muted: #a6c6bc;
   --violet: #34d399;
   --cyan: #77f4d3;
-  --glass: rgb(9 36 30 / 0.84);
+  --glass: rgb(9 36 30 / 0.75);
   --raised: rgb(146 246 211 / 0.09);
   --edge: rgb(230 255 245 / 0.16);
   --shine: rgb(230 255 245 / 0.26);
   background: var(--bg);
 }
 body {
+  isolation: isolate;
   margin: 0;
   color: var(--text);
   font: 15px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
@@ -61,15 +62,14 @@ body::after {
   position: fixed;
   pointer-events: none;
   z-index: -1;
-  top: -16vh;
-  left: 10%;
-  width: min(72vw, 820px);
-  height: min(62vh, 540px);
-  background: radial-gradient(ellipse, rgb(52 211 153 / 0.20), transparent 69%);
+  inset: 0;
+  background:
+    radial-gradient(ellipse 24% 48% at 25% 26%, rgb(35 229 168 / 0.54), transparent),
+    radial-gradient(ellipse 30% 42% at 70% 65%, rgb(30 175 238 / 0.40), transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   body::after {
-    animation: tide 26s ease-in-out infinite alternate paused;
+    animation: tide 8s linear infinite alternate paused;
   }
   body.drifting::after { animation-play-state: running; }
   .stage, .library, #list, #searchSummary:not(:empty) {
@@ -80,8 +80,8 @@ body::after {
   :is(#rate, input[type='range']):is(:focus-visible, :active) { filter: brightness(1.2); }
 }
 @keyframes tide {
-  from { transform: translate(-12%, 0); }
-  to { transform: translate(44%, 36%); }
+  from { transform: translate(-16%, -8%); }
+  to { transform: translate(32%, 16%); }
 }
 @keyframes reveal {
   from { opacity: 0.75; transform: translateY(3px); }
@@ -834,7 +834,7 @@ input[type='number'] {
   }
 }
 
-#splitter, #fold, #resetWidth { display: none; }
+#splitter, #fold { display: none; }
 
 /* ---- PC（900px 以上） ---- */
 @media (min-width: 900px) {
@@ -864,7 +864,7 @@ input[type='number'] {
   }
   main.folded .library { display: none !important; }
   .stage { grid-column: 3; }
-  #fold, #resetWidth { display: inline-flex; font-size: 14px; }
+  #fold { display: inline-flex; font-size: 14px; }
   #splitter {
     grid-column: 2;
     display: grid;
