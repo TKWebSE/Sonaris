@@ -1,6 +1,6 @@
 // 画面の部品だけを保存し、サーバーが止まっていても開けるようにする。
 // 音源は扱わない（IndexedDB にあり、この処理を通らない）。
-const CACHE = 'spoootify-0.3.0-emerald-v4-motion';
+const CACHE = 'spoootify-0.3.0-emerald-v6-tabs';
 const FILES = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const FILES = [
   './src/library.js',
   './src/queue.js',
   './src/sheets.js',
+  './src/estimate.js',
 ];
 
 self.addEventListener('install', (event) => {

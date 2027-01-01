@@ -2,6 +2,8 @@ import { clock, shuffled, target } from './queue.js';
 import { fingerprint, formatSize, openLibrary } from './library.js';
 import { decodeText, lineAt, parseChords, parseLyrics } from './sheets.js';
 
+import { estimateLines, estimateTab } from './estimate.js';
+
 const GB = 1e9;
 const SETTINGS = 'spoootify';
 const REPEAT = { off: 'リピート再生（オフ）', all: 'リピート再生（全曲）', one: 'リピート再生（1曲）' };
@@ -136,6 +138,17 @@ app.innerHTML = `
 </dialog>
 <dialog id="editor" class="glass" aria-labelledby="editorTitle"><form method="dialog">
   <h2 id="editorTitle"></h2><p id="editorHint"></p>
+  <div id="estimateBox" hidden>
+    <p>本人所有・解析許可のある曲のみ。現在位置から最大30秒を端末内で解析します。推定は不正確な場合があります。</p>
+    <label id="tuningBox" hidden>単音用・運指は候補です
+      <select id="tuning" aria-label="チューニング"><option value="standard">標準</option><option value="drop">Drop D</option></select>
+    </label>
+    <button type="button" id="estimate">コード候補を推定</button>
+    <button type="button" id="estimateFile">分離済みWAVから</button>
+    <input type="file" id="partPicker" accept=".wav" hidden>
+    <pre id="suggestions" aria-live="polite"></pre>
+    <button type="button" id="appendEstimate" hidden>本文の末尾に追加</button>
+  </div>
   <textarea id="text" rows="12" spellcheck="false" aria-label="本文"></textarea>
   <p class="notice" id="editorError" role="alert"></p>
   <div class="actions"><button type="button" id="detach" class="danger">登録を解除</button><button type="button" id="fromFile">ファイルから</button><button value="cancel">やめる</button><button type="button" id="save" class="primary">保存</button></div>
@@ -824,7 +837,56 @@ function openEditor() {
   el('text').placeholder = MODES[mode].example;
   el('editorError').textContent = '';
   el('detach').hidden = !sheets[mode];
+  el('estimateBox').hidden = mode === 'lyrics';
+  el('tuningBox').hidden = mode !== 'tab';
+  el('estimate').textContent = mode === 'tab' ? 'TAB候補を推定' : 'コード候補を推定';
+  el('suggestions').textContent = '';
+  el('appendEstimate').hidden = true;
   el('editor').showModal();
+}
+
+async function suggest(file) {
+  const session = editing;
+  const id = session.id;
+  const run = session.run = Symbol();
+  const valid = () => session === editing && session.run === run && el('editor').open;
+  const out = el('suggestions');
+  el('appendEstimate').hidden = true;
+  out.textContent = '解析中…';
+  try {
+    if (currentId !== id || el('seek').disabled || !Number.isFinite(audio.duration))
+      throw new Error('元の曲を選び直してください。');
+    const duration = audio.duration;
+    const offset = audio.currentTime;
+    const blob = file || await library.audio(id);
+    if (!blob || blob.size > 55 * 1024 ** 2 || duration > 300)
+      throw new Error('5分以内・55 MiB以下の曲を選んでください。');
+    if (!valid()) return;
+    const bytes = await blob.arrayBuffer();
+    if (!valid()) return;
+    const view = new DataView(bytes);
+    if (file && (bytes.byteLength < 12 || view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57415645))
+      throw new Error('同じ曲の分離済みWAVを指定してください。');
+    const decoder = new OfflineAudioContext(1, 1, 11025);
+    const decoded = await decoder.decodeAudioData(bytes);
+    if (!valid()) return;
+    if (file && Math.abs(decoded.duration - duration) > 0.25)
+      throw new Error('元の曲と長さが一致しません。');
+    const rate = decoded.sampleRate;
+    const start = Math.floor(offset * rate);
+    const data = new Float32Array(Math.max(0, Math.min(rate * 30, decoded.length - start)));
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+      const channel = decoded.getChannelData(c);
+      for (let i = 0; i < data.length; i++) data[i] += channel[start + i] / decoded.numberOfChannels;
+    }
+    const result = session.mode === 'tab'
+      ? estimateTab(data, rate, offset, el('tuning').value)
+      : estimateLines(data, rate, offset);
+    out.textContent = result || '判定できる候補がありません。';
+    el('appendEstimate').hidden = !result;
+  } catch (error) {
+    if (valid()) out.textContent = '解析できません。' + error.message;
+  }
 }
 
 function pickSheet() {
@@ -1092,6 +1154,24 @@ function connect() {
     });
   el('edit').onclick = openEditor;
   el('fromFile').onclick = pickSheet;
+  el('tuning').onchange = () => {
+    editing.run = null;
+    el('suggestions').textContent = '';
+    el('appendEstimate').hidden = true;
+  };
+  el('estimate').onclick = () => suggest();
+  el('estimateFile').onclick = () => el('partPicker').click();
+  el('partPicker').onchange = () => {
+    const [file] = el('partPicker').files;
+    el('partPicker').value = '';
+    if (file) suggest(file);
+  };
+  el('appendEstimate').onclick = () => {
+    const box = el('text');
+    box.value += (box.value ? '\n' : '') + el('suggestions').textContent;
+    el('appendEstimate').hidden = true;
+    box.focus();
+  };
   el('sheetPicker').onchange = async () => {
     const file = el('sheetPicker').files[0];
     el('sheetPicker').value = '';

@@ -24,6 +24,7 @@ jobs:
       - run: sudo apt-get install -y fonts-noto-cjk
       - run: node e2e/ui.mjs
       - run: node e2e/parts.mjs
+      - run: node e2e/estimate.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
