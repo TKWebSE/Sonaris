@@ -44,3 +44,57 @@ export function estimateLines(pcm, rate, offset) {
   }
   return lines.join('\n');
 }
+
+// 正規化差分の最初の深い谷から、単音が安定している区間の周期を求める。
+function stablePitch(data, rate) {
+  const limit = Math.ceil(rate / 70);
+  const width = data.length - limit;
+  const cost = new Float64Array(limit + 1);
+  let sum = 0;
+  for (let lag = 1; lag <= limit; lag++) {
+    let diff = 0;
+    for (let i = 0; i < width; i++) diff += (data[i] - data[i + lag]) ** 2;
+    sum += diff;
+    cost[lag] = sum ? diff * lag / sum : 1;
+  }
+  if (sum / (limit * width) < 0.00001) return null;
+  for (let lag = Math.floor(rate / 1400); lag < limit; lag++) {
+    const [a,b,c] = [cost[lag - 1], cost[lag], cost[lag + 1]];
+    if (b > 0.09 || b >= a || b >= c) continue;
+    const period = lag + (a - c) / (2 * (a - 2 * b + c));
+    const pitch = 69 + 12 * Math.log2(rate / period / 440);
+    if (Math.abs(pitch - Math.round(pitch)) > 0.38) return null;
+    return Math.round(pitch);
+  }
+  return null;
+}
+
+export function estimateTab(data, rate, offset, tuning) {
+  const strings = [64, 59, 55, 50, 45, tuning === 'drop' ? 38 : 40];
+  const size = Math.round(rate / 8);
+  const rows = [];
+  let last;
+  for (let i = 0; i + size <= data.length; i += size) {
+    const midi = stablePitch(data.subarray(i, i + size), rate);
+    const changed = midi !== last;
+    last = midi;
+    if (!changed || midi === null) continue;
+    const positions = strings.map((open, index) => ({ string: index + 1, fret: midi - open }))
+      .filter(p => p.fret >= 0 && p.fret <= 24);
+    if (!positions.length) continue;
+    const note = pitchNames[midi % 12] + (Math.floor(midi / 12) - 1);
+    rows.push({ time: (offset + i / rate).toFixed(2), note, positions });
+  }
+  if (!rows.length) return '';
+  const result = [tuning === 'drop' ? 'Drop D' : 'Standard'];
+  for (let start = 0; start < rows.length; start += 8) {
+    const group = rows.slice(start, start + 8);
+    result.push(...group.map(r => r.time + '秒 ' + r.note + ' 候補 ' +
+      r.positions.map(p => p.string + '弦' + p.fret + 'F').join(' / ')));
+    strings.forEach((open, index) => {
+      const cells = group.map(({positions:[p]}) => p.string === index + 1 ? String(p.fret).padStart(3, '-') + '-' : '----');
+      result.push(pitchNames[open % 12] + '|' + cells.join('') + '|');
+    });
+  }
+  return result.join('\n');
+}

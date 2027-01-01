@@ -2,7 +2,7 @@ import { clock, shuffled, target } from './queue.js';
 import { fingerprint, formatSize, openLibrary } from './library.js';
 import { decodeText, lineAt, parseChords, parseLyrics } from './sheets.js';
 
-import { estimateLines } from './estimate.js';
+import { estimateLines, estimateTab } from './estimate.js';
 
 const GB = 1e9;
 const SETTINGS = 'spoootify';
@@ -140,6 +140,9 @@ app.innerHTML = `
   <h2 id="editorTitle"></h2><p id="editorHint"></p>
   <div id="estimateBox" hidden>
     <p>本人所有・解析許可のある曲のみ。現在位置から最大30秒を端末内で解析します。推定は不正確な場合があります。</p>
+    <label id="tuningBox" hidden>単音用・運指は候補です
+      <select id="tuning" aria-label="チューニング"><option value="standard">標準</option><option value="drop">Drop D</option></select>
+    </label>
     <button type="button" id="estimate">コード候補を推定</button>
     <button type="button" id="estimateFile">分離済みWAVから</button>
     <input type="file" id="partPicker" accept=".wav" hidden>
@@ -834,7 +837,9 @@ function openEditor() {
   el('text').placeholder = MODES[mode].example;
   el('editorError').textContent = '';
   el('detach').hidden = !sheets[mode];
-  el('estimateBox').hidden = mode !== 'chords';
+  el('estimateBox').hidden = mode === 'lyrics';
+  el('tuningBox').hidden = mode !== 'tab';
+  el('estimate').textContent = mode === 'tab' ? 'TAB候補を推定' : 'コード候補を推定';
   el('suggestions').textContent = '';
   el('appendEstimate').hidden = true;
   el('editor').showModal();
@@ -851,17 +856,21 @@ async function suggest(file) {
   try {
     if (currentId !== id || el('seek').disabled || !Number.isFinite(audio.duration))
       throw new Error('元の曲を選び直してください。');
+    const duration = audio.duration;
     const offset = audio.currentTime;
     const blob = file || await library.audio(id);
-    if (!blob || blob.size > 55 * 1024 ** 2 || audio.duration > 300)
+    if (!blob || blob.size > 55 * 1024 ** 2 || duration > 300)
       throw new Error('5分以内・55 MiB以下の曲を選んでください。');
+    if (!valid()) return;
     const bytes = await blob.arrayBuffer();
-    if (file && String.fromCharCode(...new Uint8Array(bytes, 0, 4)) !== 'RIFF')
+    if (!valid()) return;
+    const view = new DataView(bytes);
+    if (file && (bytes.byteLength < 12 || view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57415645))
       throw new Error('同じ曲の分離済みWAVを指定してください。');
     const decoder = new OfflineAudioContext(1, 1, 11025);
     const decoded = await decoder.decodeAudioData(bytes);
     if (!valid()) return;
-    if (file && Math.abs(decoded.duration - audio.duration) > 0.25)
+    if (file && Math.abs(decoded.duration - duration) > 0.25)
       throw new Error('元の曲と長さが一致しません。');
     const rate = decoded.sampleRate;
     const start = Math.floor(offset * rate);
@@ -870,7 +879,9 @@ async function suggest(file) {
       const channel = decoded.getChannelData(c);
       for (let i = 0; i < data.length; i++) data[i] += channel[start + i] / decoded.numberOfChannels;
     }
-    const result = estimateLines(data, rate, offset);
+    const result = session.mode === 'tab'
+      ? estimateTab(data, rate, offset, el('tuning').value)
+      : estimateLines(data, rate, offset);
     out.textContent = result || '判定できる候補がありません。';
     el('appendEstimate').hidden = !result;
   } catch (error) {
@@ -1143,6 +1154,11 @@ function connect() {
     });
   el('edit').onclick = openEditor;
   el('fromFile').onclick = pickSheet;
+  el('tuning').onchange = () => {
+    editing.run = null;
+    el('suggestions').textContent = '';
+    el('appendEstimate').hidden = true;
+  };
   el('estimate').onclick = () => suggest();
   el('estimateFile').onclick = () => el('partPicker').click();
   el('partPicker').onchange = () => {

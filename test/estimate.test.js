@@ -16,3 +16,12 @@ test('孤立した合成三和音を転回しても判別し、単音や無音�
   assert.match(line, /7.00秒/);
   assert.equal(parseChords(line)[0].parts[0].chord, 'C');
 });
+
+import { estimateTab } from '../src/estimate.js';
+test('TABは同じ音の複数運指、Drop Dの最低音、無音、範囲外を区別', () => {
+  assert.match(estimateTab(tone([64]), rate, 3, 'standard'), /3.00秒 E4 候補 1弦0F \/ 2弦5F/);
+  assert.equal(estimateTab(tone([38]), rate, 0, 'standard'), '');
+  assert.match(estimateTab(tone([38]), rate, 0, 'drop'), /6弦0F/);
+  assert.equal(estimateTab(tone([]), rate, 0, 'drop'), '');
+  assert.equal(estimateTab(tone([60,64,67]), rate, 0, 'standard'), '');
+});

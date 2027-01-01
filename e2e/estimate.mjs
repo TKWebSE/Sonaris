@@ -1,3 +1,4 @@
+import { createServer } from '../scripts/serve.js';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -23,12 +24,15 @@ execFileSync(process.execPath,['scripts/portable.js','test-output/estimate.html'
 const frame=Buffer.alloc(417);
 frame.set([0xff,0xfb,0x90,0x64]);
 const browser=await chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});
+const server=createServer();
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const local='http://127.0.0.1:'+server.address().port+'/';
 try {
-  for(const width of [1280,390]) {
+  for(const [width,url] of [[1280,local],[390,pathToFileURL('test-output/estimate.html').href]]) {
     const p=await browser.newPage({viewport:{width,height:830},hasTouch:width===390});
     const external=[];
-    p.on('request',r=>{if(/^https?:/.test(r.url())) external.push(r.url())});
-    await p.goto(pathToFileURL('test-output/estimate.html').href);
+    p.on('request',r=>{if(/^https?:/.test(r.url()) && (!r.url().startsWith(local) || r.method()!=='GET' || new URL(r.url()).search)) external.push(r.url())});
+    await p.goto(url);
     await p.setInputFiles('#picker',{name:'合成無音.mp3',mimeType:'audio/mpeg',buffer:Buffer.concat(Array(1500).fill(frame))});
     await p.waitForFunction(()=>!document.querySelector('audio').paused && !document.querySelector('#seek').disabled);
     await p.click('#play');
@@ -48,7 +52,31 @@ try {
     await p.click('#save');
     await p.waitForSelector('.chordline');
     assert.match(await p.innerText('#sheet'),/既存のメモ/);
+    await p.click('#tab-tab');
+    await p.click('.empty button:has-text("入力する")');
+    await p.setInputFiles('#partPicker',syntheticPart(1,[38]));
+    await p.waitForFunction(()=>document.querySelector('#suggestions').textContent.includes('長さが一致しません'));
+    assert.ok(await p.isHidden('#appendEstimate'));
+    await p.selectOption('#tuning','drop');
+    await p.setInputFiles('#partPicker',syntheticPart(seconds,[38]));
+    await p.waitForSelector('#appendEstimate');
+    assert.match(await p.innerText('#suggestions'),/6弦0F/);
+    assert.equal(await p.evaluate(()=>document.querySelector('#editor').scrollWidth <= document.querySelector('#editor').clientWidth),true);
+    await p.screenshot({path:'test-output/tab-'+width+'.jpg',quality:88});
+    await p.click('#appendEstimate');
+    await p.fill('#text',(await p.inputValue('#text'))+'\n手動メモ');
+    await p.click('#save');
+    await p.waitForSelector('#sheet pre');
+    assert.match(await p.innerText('#sheet'),/手動メモ/);
+    await p.reload();
+    await p.waitForSelector('[data-ready]');
+    if(width===390)await p.tap('#mini');
+    await p.click('#tab-tab');
+    await p.waitForSelector('#sheet pre');
+    assert.match(await p.innerText('#sheet'),/手動メモ/);
+    await p.click('#tab-chords');
+    assert.match(await p.innerText('#sheet'),/既存のメモ/);
     assert.deepEqual(external,[]);
     await p.close();
   }
-}finally{await browser.close()}
+}finally{server.close();await browser.close()}

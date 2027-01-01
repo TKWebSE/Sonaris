@@ -1,6 +1,6 @@
 // 画面の部品だけを保存し、サーバーが止まっていても開けるようにする。
 // 音源は扱わない（IndexedDB にあり、この処理を通らない）。
-const CACHE = 'spoootify-0.3.0-emerald-v5-chords';
+const CACHE = 'spoootify-0.3.0-emerald-v6-tabs';
 const FILES = [
   './',
   './index.html',
