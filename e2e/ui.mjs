@@ -158,6 +158,67 @@ await check('数字キーとテンキーで現在曲をシークし入力操作�
   await page.keyboard.press('0');
 });
 
+const coverImage = async (type = 'image/png') => ({
+  name: 'demo.' + type.split('/')[1], mimeType: type,
+  buffer: Buffer.from(await page.evaluate(format => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#163147';
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = '#fcb666';
+    c.beginPath();
+    c.arc(128, 120, 76, 0, Math.PI * 2);
+    c.fill();
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = i % 2 ? '#117978' : '#3fb5a2';
+      c.fillRect(0, 150 + i * 18, 256, 18);
+    }
+    return canvas.toDataURL(format).split(',')[1];
+  }, type), 'base64'),
+});
+const cover = () => page.locator('#art').evaluate(node => node.style.backgroundImage);
+async function pickCover(touch) {
+  const chooser = page.waitForEvent('filechooser');
+  if (touch) await page.tap('#art');
+  else await page.press('#art', 'Enter');
+  await (await chooser).setFiles(await coverImage());
+  await page.waitForSelector('#coverSave:enabled');
+}
+
+await check('ジャケットのプレビュー・保存・取消・不正画像の拒否', async () => {
+  await pickCover(false);
+  await page.screenshot({ path: 'test-output/cover-pc.jpg', quality: 90, scale: 'css' });
+  await page.click('#coverSave');
+  await page.waitForSelector('#coverDialog', { state: 'hidden' });
+  const saved = await cover();
+  assert.match(saved, /data:image\/jpeg/);
+  await page.setInputFiles('#coverPicker', await coverImage('image/webp'));
+  await page.waitForSelector('#coverSave:enabled');
+  await page.keyboard.press('Escape');
+  await page.click('#clearCover');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name !== 'tracks') return put.apply(this, args);
+      IDBObjectStore.prototype.put = put;
+      this.transaction.abort();
+    };
+  });
+  await page.click('#coverSave');
+  await page.waitForSelector('#coverError:not(:empty)');
+  await page.click('#coverCancel');
+  assert.equal(await cover(), saved);
+  for (const buffer of [Buffer.from('bad'), Buffer.alloc(5242881)]) {
+    await page.setInputFiles('#coverPicker', { name: 'bad.png', mimeType: 'image/png', buffer });
+    await page.waitForSelector('#coverError:not(:empty)');
+    assert.ok(await page.isDisabled('#coverSave'));
+    await page.click('#coverCancel');
+  }
+  assert.equal(await cover(), saved);
+  assert.ok(await page.locator('audio').evaluate(a => !a.paused));
+});
+
 await check('再生モードのマウス表示・キーボード操作・解除', async () => {
   const tip = (id, state) => page.waitForFunction(([id, state]) => {
     const button = document.getElementById(id);
@@ -195,6 +256,7 @@ await check('再生モードのマウス表示・キーボード操作・解除'
 await check('曲送り・曲末・リピート', async () => {
   await page.click('#next');
   await heading(page, 'Night Drive（自作）');
+  assert.equal(await cover(), '');
   await page.click('#next');
   await heading(page, '<b>太字</b>');
   await status(page, '再生中');
@@ -383,6 +445,11 @@ await check('再起動しても曲・お気に入り・位置・譜面が残り�
   await page.close();
   page = await open(desktop);
   await page.waitForFunction(() => document.getElementById('elapsed').textContent === '0:21');
+  assert.ok(await cover());
+  await page.click('#clearCover');
+  await page.click('#coverSave');
+  await page.waitForSelector('#coverDialog', { state: 'hidden' });
+  assert.equal(await cover(), '');
   assert.equal(await page.locator('.library').evaluate(node => node.offsetWidth), 537);
   await page.locator('#splitter').dblclick();
   assert.equal(await page.evaluate(() => localStorage.getItem('sonaris.libraryWidth')), null);
@@ -503,6 +570,13 @@ for (const [name, width, height] of [
     }
     await page.screenshot({ path: `test-output/${name}-library.png` });
     await page.click('#mini');
+    await pickCover(true);
+    await page.tap('#coverSave');
+    await page.waitForSelector('#coverDialog', { state: 'hidden' });
+    assert.ok(await cover());
+    await noOverflow(page, 'ジャケット');
+    if (name === 'phone')
+      await page.screenshot({ path: 'test-output/cover-phone.jpg', quality: 90, scale: 'css' });
     await register('歌詞', sheet('asa.lrc', '[00:00.00]窓をあけて 息をすう\n[00:04.00]ゆっくり数える 1と2と\n[00:08.00]指をほぐして もういちど\n[00:12.00]音をならして 朝がくる\n[00:16.00]おわりの一行'));
     await page.click('#sheet button:has-text("指をほぐして")');
     await page.selectOption('#rate', '0.75');
