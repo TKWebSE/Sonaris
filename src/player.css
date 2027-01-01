@@ -999,3 +999,4 @@ input[type='number'] {
 #coverPreview { display: block; width: min(220px, 42vh, 100%); margin: var(--s3) auto; border-radius: var(--s4); }
 #coverSong { overflow-wrap: anywhere; }
 #coverError { color: var(--danger); }
+#suggestions { max-height: 18vh; overflow: auto; font-size: 13px; }

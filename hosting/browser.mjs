@@ -24,7 +24,7 @@ export async function checkHosted(browser, songs) {
     await ctx.route('**/*', async route => {
       const r = route.request();
       if (new URL(r.url()).origin !== 'https://app.invalid' || r.method() !== 'GET' || r.postData() ||
-          new URL(r.url()).search || !/^\/(index.html|manifest.webmanifest|sonaris-\d+.png|src\/(main.js|queue.js|library.js|sheets.js|player.css))?$/.test(new URL(r.url()).pathname)) {
+          new URL(r.url()).search || !/^\/(index.html|manifest.webmanifest|sonaris-\d+.png|src\/(main.js|queue.js|library.js|sheets.js|estimate.js|player.css))?$/.test(new URL(r.url()).pathname)) {
         unexpected.push(r.method());
         return route.abort();
       }

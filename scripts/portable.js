@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 const read = (path) => readFileSync(path, 'utf8');
-const js = ['queue', 'library', 'sheets', 'main']
+const js = ['queue', 'library', 'sheets', 'estimate', 'main']
   .map((name) =>
     read(`src/${name}.js`)
       .replace(/^import [^;]*;$/gm, '')
