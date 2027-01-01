@@ -39,27 +39,27 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)" >> "$GITHUB_PATH"
-      - name: Prepare synthetic identity
-        run: |
-          # Synthetic negative control only. Never a production pin or approval.
-          echo '{"trialPackage":"io.github.tkwebse.sonaris.trial","releasePackage":"com.tkwebse.spoootify","releaseCertificate":"0000000000000000000000000000000000000000000000000000000000000000"}' > "$RUNNER_TEMP/test-identity.json"
-      - uses: TKWebSE/DeployDock@3739c5ada624f45e904f6cabda0542e47df01ec9
-        with:
-          apk: Sonaris-0.1.0-trial.apk
-          channel: trial
-          variant: trialRelease
-          identity: ${{ runner.temp }}/test-identity.json
-          output: ${{ runner.temp }}/trial-evidence.json
-      - name: Validate trial record
+      - name: Check the trial APK
+        # DeployDock is private now, so this public repository cannot call its Action.
+        # The same facts are read here with the SDK tools directly.
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib
-          r = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "trial-evidence.json").read_bytes())
-          data = pathlib.Path(os.environ["APK"]).read_bytes()
-          assert r["commit"] == os.environ["GITHUB_SHA"]
-          assert r["channel"] == "trial" and r["package"] == "io.github.tkwebse.sonaris.trial"
-          assert r["versionCode"] == 1 and r["versionName"] == "0.1.0-trial"
-          assert r["size"] == len(data) and r["sha256"] == hashlib.sha256(data).hexdigest()
+          import hashlib, json, os, pathlib, re, subprocess
+          apk = os.environ["APK"]
+          def run(*args):
+              return subprocess.check_output([*args, apk], text=True, timeout=90).strip()
+          report = run("apksigner", "verify", "--verbose", "--print-certs", "-Werr")
+          assert "Number of signers: 1" in report.splitlines()
+          certs = set(re.findall(r"certificate SHA-256 digest: ([0-9a-f]{64})", report))
+          assert len(certs) == 1
+          r = {k: run("apkanalyzer", "manifest", f) for k, f in (
+              ("package", "application-id"), ("versionCode", "version-code"),
+              ("versionName", "version-name"), ("debuggable", "debuggable"))}
+          data = pathlib.Path(apk).read_bytes()
+          r.update(size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                   certificateSha256=certs.pop(), commit=os.environ["GITHUB_SHA"])
+          assert r["package"] == "io.github.tkwebse.sonaris.trial"
+          assert r["versionCode"] == "1" and r["versionName"] == "0.1.0-trial"
           print(json.dumps(r))
           PY
           aapt2 dump badging "$APK" | grep -E "^(package|uses-permission|application-debuggable)" || true
