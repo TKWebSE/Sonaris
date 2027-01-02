@@ -30,10 +30,19 @@ let preserve = false;
 let blocked = false;
 let recoveringStage = false;
 
-function copies() {
+function copies(unreadable?: Set<string>) {
   return Paths.document
     .list()
-    .filter((f): f is File => f instanceof File && owned(f.name) && f.size > 0);
+    .filter((f): f is File => {
+      if (!(f instanceof File) || !owned(f.name)) return false;
+      try {
+        return f.size > 0;
+      } catch (error) {
+        if (!unreadable) throw error;
+        unreadable.add(f.uri);
+        return false;
+      }
+    });
 }
 
 function decode(raw: string, files: File[]): Session {
@@ -125,6 +134,7 @@ export function source(id: string) {
   return { uri: new File(Paths.document, id).uri };
 }
 
+// Recheck legacy getInfoAsync({ md5: true }) on SDK upgrades.
 // SDK 57's File.md5 blocks JS. Both native platforms expose async file info.
 async function checksum(file: File) {
   const info = await getInfoAsync(file.uri, { md5: true });
@@ -141,7 +151,8 @@ export async function importMusic() {
   const added: Track[] = [];
   let failed = 0;
   let duplicates = 0;
-  const existing = response.canceled ? [] : copies();
+  const unreadable = new Set<string>();
+  const existing = response.canceled ? [] : copies(unreadable);
   const digests = new Map<string, string>();
   let serial = 0;
   if (!response.canceled) {
@@ -157,9 +168,21 @@ export async function importMusic() {
         const { size, digest } = await checksum(tmp);
         let duplicate = false;
         for (const file of existing) {
-          if (file.size !== size) continue;
-          const hash = digests.get(file.uri) ?? (await checksum(file)).digest;
-          digests.set(file.uri, hash);
+          // Only an existing candidate may be skipped. Source and destination
+          // verification failures still reject this import.
+          let hash = digests.get(file.uri);
+          try {
+            if (file.size !== size) continue;
+            if (!hash) {
+              const info = await checksum(file);
+              if (info.size !== size) throw Error('changed');
+              hash = info.digest;
+              digests.set(file.uri, hash);
+            }
+          } catch {
+            unreadable.add(file.uri);
+            continue;
+          }
           if (hash === digest) {
             duplicate = true;
             break;
@@ -196,5 +219,5 @@ export async function importMusic() {
       }
     }
   }
-  return { added, failed, duplicates };
+  return { added, failed, duplicates, unreadable: unreadable.size };
 }
