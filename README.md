@@ -142,7 +142,11 @@ PNG・JPEG・WebPに対応します。上限は5 MiB、1600万画素、各辺819
 
 ### 確認
 
-`node --test` で単体テスト、`node e2e/ui.mjs` で実際のブラウザの操作を確かめます（後者は Playwright と Chromium が必要。利用者には不要）。試験用の音源は、その場で作る無音の MP3 です。単体 HTML は `node scripts/portable.js` で生成します。見た目の決まりは [DESIGN.md](DESIGN.md) にあります。
+リポジトリ直下の `npm test` は Web 用の `test/*.test.js` だけを実行します。Windows では Node.js 24 系を使用してください。引数なしの `node --test` はスマホ版の TypeScript も探索してしまいます。
+
+Android・iOS 共通のスマホ版は `npm --prefix mobile ci` の後、`npm --prefix mobile run check` で型検査、`npm run test:mobile` で Jest を実行します。CI でも web と mobile は別ジョブです。
+
+`node e2e/ui.mjs` で実際のブラウザの操作を確かめます（後者は Playwright と Chromium が必要。利用者には不要）。試験用の音源は、その場で作る無音の MP3 です。単体 HTML は `node scripts/portable.js` で生成します。見た目の決まりは [DESIGN.md](DESIGN.md) にあります。
 
 ### 同じ自宅Wi-FiでiPhoneから試す
 
